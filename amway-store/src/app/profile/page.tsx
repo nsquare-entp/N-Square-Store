@@ -1,14 +1,42 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Package, ShoppingCart, ShieldCheck, HelpCircle, ChevronRight, Check, Lock, RefreshCw, MessageSquare, AlertCircle, Clock } from 'lucide-react';
+import {
+  Package,
+  ShoppingCart,
+  ShieldCheck,
+  HelpCircle,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Lock,
+  RefreshCw,
+  MessageSquare,
+  AlertCircle,
+  Clock,
+  Loader2,
+  Phone,
+  Mail,
+  ShoppingBag,
+  Truck,
+  FileText,
+  Leaf,
+  X,
+  FileEdit,
+  CheckCircle2,
+  Send,
+  Info,
+} from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
-import { useCartStore } from '../../store/useCartStore';
-import { CustomerOrder, AccountUpdateRequest } from '../../types/user';
+import { useCartStore, mergeCartItems } from '../../store/useCartStore';
+import { CustomerOrder, AccountUpdateRequest, UserAccount } from '../../types/user';
 import { CartItem } from '../../store/useCartStore';
 import InvoiceModal from '../../components/admin/InvoiceModal';
+import CartMergeModal from '../../components/CartMergeModal';
+import OrderFulfillmentPipeline from '../../components/OrderFulfillmentPipeline';
+import { dialog } from '../../store/useDialogStore';
 import { SOCIAL_LINKS, getWhatsAppContactUrl } from '../../config/social';
 import {
   saveProfileTabSession,
@@ -27,6 +55,27 @@ export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState<'cart' | 'orders' | 'profile' | 'request'>('orders');
   const [mounted, setMounted] = useState(false);
 
+  // Tab Bar horizontal scrolling state
+  const tabsContainerRef = useRef<HTMLDivElement>(null);
+  const [canScrollTabLeft, setCanScrollTabLeft] = useState(false);
+  const [canScrollTabRight, setCanScrollTabRight] = useState(false);
+
+  const checkTabScroll = useCallback(() => {
+    if (tabsContainerRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = tabsContainerRef.current;
+      setCanScrollTabLeft(scrollLeft > 8);
+      setCanScrollTabRight(scrollLeft < scrollWidth - clientWidth - 8);
+    }
+  }, []);
+
+  const handleScrollTabs = (direction: 'left' | 'right') => {
+    if (tabsContainerRef.current) {
+      const offset = direction === 'left' ? -180 : 180;
+      tabsContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+      setTimeout(checkTabScroll, 300);
+    }
+  };
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -44,6 +93,11 @@ export default function ProfilePage() {
   const [guestMobile, setGuestMobile] = useState('');
   const [guestNote, setGuestNote] = useState('');
 
+  // Cart Synchronization / Merge State on Login
+  const [isCartMergeModalOpen, setIsCartMergeModalOpen] = useState(false);
+  const [pendingUser, setPendingUser] = useState<UserAccount | null>(null);
+  const [isMergeLoading, setIsMergeLoading] = useState(false);
+
   // Orders and Requests data
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -51,8 +105,34 @@ export default function ProfilePage() {
   const [requestsLoading, setRequestsLoading] = useState(false);
   const [viewingInvoiceOrder, setViewingInvoiceOrder] = useState<CustomerOrder | null>(null);
 
+  useEffect(() => {
+    if (isAuthenticated) {
+      // Check tab scrolling when authenticated portal mounts or tab changes
+      checkTabScroll();
+      const timer = setTimeout(checkTabScroll, 200);
+      const handleResize = () => checkTabScroll();
+      window.addEventListener('resize', handleResize);
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener('resize', handleResize);
+      };
+    }
+  }, [isAuthenticated, checkTabScroll, orders.length, cartItems.length, requests.length]);
+
+  const [confirmingDeliveryId, setConfirmingDeliveryId] = useState<string | null>(null);
+
   const handleCustomerConfirmReceived = async (orderId: string) => {
-    if (!confirm('Confirm that you have received your order in good condition?')) return;
+    const confirmed = await dialog.confirm(
+      'Confirm that you have received your order consignment in good condition?',
+      {
+        title: 'Confirm Delivery Receipt',
+        type: 'success',
+        confirmText: 'Yes, Received',
+        cancelText: 'Not Yet',
+      }
+    );
+    if (!confirmed) return;
+    setConfirmingDeliveryId(orderId);
     try {
       const res = await fetch('/api/orders', {
         method: 'PUT',
@@ -66,9 +146,12 @@ export default function ProfilePage() {
       const data = await res.json();
       if (data.success && user?.id) {
         loadUserOrders(user.id);
+        await dialog.success('Order marked as delivered. Thank you for confirming!', 'Delivery Confirmed');
       }
     } catch (err) {
-      alert('Failed to confirm receipt. Please check your network.');
+      await dialog.error('Failed to confirm receipt. Please check your network connection.');
+    } finally {
+      setConfirmingDeliveryId(null);
     }
   };
 
@@ -102,13 +185,19 @@ export default function ProfilePage() {
     }
   }, [user]);
 
-  // Load user-specific orders and account requests when authenticated
+  // Load user-specific orders and account requests when authenticated or when switching to orders tab
   useEffect(() => {
     if (isAuthenticated && user?.id) {
       loadUserOrders(user.id);
       loadUserRequests(user.id);
     }
   }, [isAuthenticated, user?.id]);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.id && activeTab === 'orders') {
+      loadUserOrders(user.id);
+    }
+  }, [activeTab, isAuthenticated, user?.id]);
 
   // Restore and sync active profile tab with URL params and session storage
   useEffect(() => {
@@ -135,7 +224,13 @@ export default function ProfilePage() {
   const loadUserOrders = async (userId: string) => {
     setOrdersLoading(true);
     try {
-      const res = await fetch(`/api/orders?userId=${encodeURIComponent(userId)}`);
+      const res = await fetch(`/api/orders?userId=${encodeURIComponent(userId)}&_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+        },
+      });
       const data = await res.json();
       if (data.success && Array.isArray(data.orders)) {
         setOrders(data.orders);
@@ -184,13 +279,102 @@ export default function ProfilePage() {
         return;
       }
 
+      const incomingUser: UserAccount = data.user;
+      const currentLocalItems = useCartStore.getState().items;
+      const accountCartItems = incomingUser.cart || [];
+
+      // Check if user has active items in guest cart
+      if (currentLocalItems.length > 0) {
+        setPendingUser(incomingUser);
+        setIsCartMergeModalOpen(true);
+        return;
+      }
+
+      // If local cart is empty, but user has items saved in account, load them
+      if (accountCartItems.length > 0) {
+        useCartStore.getState().setCartItems(accountCartItems);
+      }
+
       // Successful login
-      login(data.user);
+      login(incomingUser);
       setActiveTab('orders');
     } catch (err) {
       setLoginError('Network error while connecting. Please try again.');
     } finally {
       setLoginLoading(false);
+    }
+  };
+
+  // Option 1: YES - Add guest items into user's synced cart and update database
+  const handleAddGuestCart = async () => {
+    if (!pendingUser) return;
+    setIsMergeLoading(true);
+    try {
+      const currentGuest = useCartStore.getState().items;
+      const accountItems = pendingUser.cart || [];
+      // Combine: start with saved account cart, add guest items (summing quantities for duplicates)
+      const combined = mergeCartItems(accountItems, currentGuest);
+
+      // 1. Update local client cart store with combined products
+      useCartStore.getState().setCartItems(combined);
+      useCartStore.getState().refreshCartPrices();
+
+      // 2. Persist combined cart into user database
+      await fetch(`/api/users/${encodeURIComponent(pendingUser.id)}/cart`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cart: combined }),
+      });
+
+      // 3. Complete login with updated user account
+      login({ ...pendingUser, cart: combined });
+      setIsCartMergeModalOpen(false);
+      setPendingUser(null);
+      setActiveTab('orders');
+    } catch (err) {
+      console.error('Error adding guest cart:', err);
+      login(pendingUser);
+      setIsCartMergeModalOpen(false);
+      setPendingUser(null);
+      setActiveTab('orders');
+    } finally {
+      setIsMergeLoading(false);
+    }
+  };
+
+  // Option 2: NO - Leave guest cart behind. NO EFFECT on synced cart.
+  const handleRejectGuestCart = () => {
+    if (!pendingUser) return;
+    // 1. Discard guest cart; restore user's saved account cart from database into the screen
+    const restoredCart = pendingUser.cart || [];
+    useCartStore.getState().setCartItems(restoredCart);
+    useCartStore.getState().refreshCartPrices();
+
+    // 2. Complete login with untouched user account (database is NOT modified)
+    login(pendingUser);
+    setIsCartMergeModalOpen(false);
+    setPendingUser(null);
+    setActiveTab('orders');
+  };
+
+  const handleSignOut = async () => {
+    if (!user) return;
+    const userCartCount = user.cart?.length || 0;
+    const confirmed = await dialog.confirm(
+      `Are you sure you want to sign out of your account (${user.name})?\n\nYour saved cart (${userCartCount} item${userCartCount === 1 ? '' : 's'}) is safely stored in your account and will be restored when you sign in again.`,
+      {
+        title: 'Sign Out Confirmation',
+        type: 'danger',
+        confirmText: 'Sign Out',
+        cancelText: 'Stay Signed In',
+      }
+    );
+    if (confirmed) {
+      // 1. Clear session authentication first
+      logout();
+      // 2. Clear local browser cart only, leaving user's saved account cart intact in database
+      useCartStore.getState().resetLocalCart();
+      router.push('/');
     }
   };
 
@@ -295,7 +479,7 @@ export default function ProfilePage() {
     const msg = encodeURIComponent(
       `Hello Admin, I would like to request login credentials for N-Square Store.\nName: ${guestName.trim()}\nMobile: ${guestMobile.trim()}${guestNote.trim() ? `\nNote: ${guestNote.trim()}` : ''}`
     );
-    window.open(`https://wa.me/919876543210?text=${msg}`, '_blank');
+    window.open(`https://wa.me/${SOCIAL_LINKS.whatsappNumber}?text=${msg}`, '_blank');
     setShowCredentialsModal(false);
   };
 
@@ -337,7 +521,7 @@ export default function ProfilePage() {
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               {loginError && (
                 <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2">
-                  <span>⚠️</span>
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
                   <span>{loginError}</span>
                 </div>
               )}
@@ -381,9 +565,16 @@ export default function ProfilePage() {
                 <button
                   type="submit"
                   disabled={loginLoading}
-                  className="flex-1 py-3 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all duration-200 transform hover:-translate-y-0.5 disabled:opacity-50 text-sm cursor-pointer text-center"
+                  className="flex-1 py-3 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all duration-200 transform hover:-translate-y-0.5 disabled:opacity-75 disabled:transform-none disabled:cursor-not-allowed text-sm cursor-pointer flex items-center justify-center gap-2"
                 >
-                  {loginLoading ? 'Logging in...' : 'Login'}
+                  {loginLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                      <span>Logging in...</span>
+                    </>
+                  ) : (
+                    <span>Login</span>
+                  )}
                 </button>
 
                 <button
@@ -407,8 +598,10 @@ export default function ProfilePage() {
                     type="button"
                     onClick={() => setShowCredentialsModal(false)}
                     className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 text-xs cursor-pointer"
+                    title="Close modal"
+                    aria-label="Close modal"
                   >
-                    ✕
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
@@ -469,6 +662,19 @@ export default function ProfilePage() {
               </div>
             </div>
           )}
+
+          {/* Cart Sync & Merge Modal on Login (Unauthenticated view) */}
+          {pendingUser && (
+            <CartMergeModal
+              isOpen={isCartMergeModalOpen}
+              user={pendingUser}
+              guestItems={useCartStore.getState().items}
+              accountItems={pendingUser.cart || []}
+              onAdd={handleAddGuestCart}
+              onLeave={handleRejectGuestCart}
+              isLoading={isMergeLoading}
+            />
+          )}
         </div>
       </div>
     );
@@ -479,44 +685,51 @@ export default function ProfilePage() {
   // RENDER: AUTHENTICATED CUSTOMER PORTAL
   // -------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="min-h-screen bg-slate-50/70 py-4 sm:py-8 px-2 sm:px-6 lg:px-8">
+      <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6">
         {/* Top Header Card */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-start sm:items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-teal-700 to-emerald-700 text-white flex items-center justify-center text-2xl font-black shadow-md shrink-0">
+        <div className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-8 shadow-sm border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+          <div className="flex items-start sm:items-center gap-3 sm:gap-4">
+            <div className="w-13 h-13 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-teal-700 to-emerald-700 text-white flex items-center justify-center text-xl sm:text-2xl font-black shadow-md shrink-0">
               {user.name.charAt(0).toUpperCase()}
             </div>
             <div>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{user.name}</h1>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">{user.name}</h1>
                 <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs px-2.5 py-0.5 rounded-full font-bold">
-                  <span>✓</span>
+                  <Check className="w-3 h-3 text-emerald-600" />
                   <span>Verified Customer</span>
                 </span>
                 <span className="bg-slate-100 text-slate-700 text-xs px-2.5 py-0.5 rounded-full font-mono font-semibold">
                   {user.id}
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                📱 {user.mobile} {user.email ? `• ✉️ ${user.email}` : ''}
-              </p>
+              <div className="flex items-center gap-3 text-xs sm:text-sm text-slate-500 mt-1 flex-wrap">
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                  <span>{user.mobile}</span>
+                </span>
+                {user.email && (
+                  <span className="inline-flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                    <span>{user.email}</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 self-end md:self-center">
+          <div className="flex items-center gap-2.5 sm:gap-3 self-end md:self-center">
             <Link
               href="/"
-              className="text-xs font-semibold px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 transition-colors"
+              className="text-xs font-semibold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 transition-colors inline-flex items-center gap-1.5"
             >
-              🛍️ Shop Store
+              <ShoppingBag className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+              <span>Shop Store</span>
             </Link>
             <button
-              onClick={() => {
-                logout();
-                router.push('/');
-              }}
-              className="text-xs font-semibold px-4 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition-colors cursor-pointer"
+              onClick={handleSignOut}
+              className="text-xs font-semibold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition-colors cursor-pointer"
             >
               Sign Out
             </button>
@@ -524,61 +737,103 @@ export default function ProfilePage() {
         </div>
 
         {/* Tab Navigation with Theme Matching Icons & Scroll Hint */}
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto touch-scroll no-scrollbar">
-          <button
-            onClick={() => setActiveTab('orders')}
-            className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${activeTab === 'orders'
-                ? 'bg-teal-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-              }`}
-          >
-            <Package className="w-4 h-4 shrink-0" />
-            <span>Orders &amp; Tracking</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'orders' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'}`}>
-              {orders.length}
-            </span>
-          </button>
+        <div className="relative flex items-center">
+          {canScrollTabLeft && (
+            <button
+              type="button"
+              onClick={() => handleScrollTabs('left')}
+              className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0"
+              title="Scroll tabs left"
+              aria-label="Scroll tabs left"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('cart')}
-            className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${activeTab === 'cart'
-                ? 'bg-teal-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-              }`}
+          <div
+            ref={tabsContainerRef}
+            onScroll={checkTabScroll}
+            className="flex-1 flex items-center gap-1.5 sm:gap-2 border-b border-slate-200 pb-2 overflow-x-auto touch-scroll no-scrollbar scroll-smooth"
           >
-            <ShoppingCart className="w-4 h-4 shrink-0" />
-            <span>Active Cart</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'cart' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'}`}>
-              {getTotalItems()}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('profile')}
-            className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${activeTab === 'profile'
-                ? 'bg-teal-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-              }`}
-          >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Verified Profile</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('request')}
-            className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${activeTab === 'request'
-                ? 'bg-teal-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-              }`}
-          >
-            <HelpCircle className="w-4 h-4 shrink-0" />
-            <span>Support Request</span>
-            {requests.filter(r => r.status === 'OPEN').length > 0 && (
-              <span className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.2 rounded-full text-[10px]">
-                {requests.filter(r => r.status === 'OPEN').length}
+            <button
+              onClick={() => {
+                setActiveTab('orders');
+                setTimeout(checkTabScroll, 100);
+              }}
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap transition-all cursor-pointer shrink-0 ${activeTab === 'orders'
+                  ? 'bg-teal-800 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+                }`}
+            >
+              <Package className="w-4 h-4 shrink-0" />
+              <span>Orders &amp; Tracking</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'orders' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'}`}>
+                {orders.length}
               </span>
-            )}
-          </button>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('cart');
+                setTimeout(checkTabScroll, 100);
+              }}
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap transition-all cursor-pointer shrink-0 ${activeTab === 'cart'
+                  ? 'bg-teal-800 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+                }`}
+            >
+              <ShoppingCart className="w-4 h-4 shrink-0" />
+              <span>Active Cart</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'cart' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'}`}>
+                {getTotalItems()}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('profile');
+                setTimeout(checkTabScroll, 100);
+              }}
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer shrink-0 ${activeTab === 'profile'
+                  ? 'bg-teal-800 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+                }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>Verified Profile</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('request');
+                setTimeout(checkTabScroll, 100);
+              }}
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap transition-all cursor-pointer shrink-0 ${activeTab === 'request'
+                  ? 'bg-teal-800 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+                }`}
+            >
+              <HelpCircle className="w-4 h-4 shrink-0" />
+              <span>Support Request</span>
+              {requests.filter(r => r.status === 'OPEN').length > 0 && (
+                <span className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.2 rounded-full text-[10px]">
+                  {requests.filter(r => r.status === 'OPEN').length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {canScrollTabRight && (
+            <button
+              type="button"
+              onClick={() => handleScrollTabs('right')}
+              className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0 animate-pulse"
+              title="Scroll tabs right"
+              aria-label="Scroll tabs right"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* ========================================================= */}
@@ -622,10 +877,10 @@ export default function ProfilePage() {
               <div className="space-y-5">
                 {orders.map((order) => {
                   const isPendingReview = order.status === 'REQUESTED' || order.status === 'PENDING';
-                  const isApproved = order.status === 'APPROVED' || order.status === 'CONFIRMED';
-                  const isPaid = order.status === 'PAID';
                   const isDispatched = order.status === 'DISPATCHED';
                   const isDelivered = order.status === 'DELIVERED';
+                  const isPaid = (order.status === 'PAID' || order.paymentStatus === 'PAID') && !isDispatched && !isDelivered;
+                  const isApproved = (order.status === 'APPROVED' || order.status === 'CONFIRMED') && !isPaid && !isDispatched && !isDelivered;
 
                   const finalPayable =
                     order.finalPayableAmount ??
@@ -634,10 +889,10 @@ export default function ProfilePage() {
                   return (
                     <div
                       key={order.id}
-                      className="bg-white rounded-3xl p-5 sm:p-7 shadow-sm border border-slate-200/80 hover:border-slate-300 transition-all space-y-4"
+                      className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-7 shadow-sm border border-slate-200/80 hover:border-slate-300 transition-all space-y-3.5 sm:space-y-4"
                     >
                       {/* Top Row: Order ID, Invoice # & Status */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 pb-3 sm:pb-4 border-b border-slate-100">
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono font-bold text-slate-900 text-sm sm:text-base">
@@ -662,7 +917,7 @@ export default function ProfilePage() {
                                           : 'bg-rose-100 text-rose-900 border-rose-300'
                                 }`}
                             >
-                              {order.status}
+                              {isPaid ? 'PAID' : isDispatched ? 'DISPATCHED' : isDelivered ? 'DELIVERED' : isApproved ? 'APPROVED' : order.status}
                             </span>
                           </div>
                           <span className="text-xs text-slate-400 mt-0.5 block">
@@ -672,7 +927,7 @@ export default function ProfilePage() {
 
                         <div className="text-left sm:text-right">
                           <span className="text-xs text-slate-400 block font-medium">Final Payable</span>
-                          <span className="text-lg font-black text-teal-950 font-mono">
+                          <span className="text-base sm:text-lg font-black text-teal-950 font-mono">
                             {formatCurrency(finalPayable)}
                           </span>
                           {order.discountAmount && order.discountAmount > 0 ? (
@@ -688,108 +943,22 @@ export default function ProfilePage() {
                         </div>
                       </div>
 
-                      {/* Transparent 5-Stage Step Flow Progress */}
-                      <div className="bg-slate-50/80 rounded-2xl p-3 sm:p-4 border border-slate-200/70 space-y-2">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Order Fulfillment Pipeline:
-                        </div>
-                        <div className="grid grid-cols-5 gap-1 sm:gap-2 text-center text-[10px] font-bold">
-                          {/* 1. Requested */}
-                          <div
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all ${isPendingReview
-                                ? 'bg-amber-400 text-slate-950 font-black shadow-xs'
-                                : 'bg-emerald-100 text-emerald-900'
-                              }`}
-                          >
-                            1. Requested
-                          </div>
-
-                          {/* 2. Approved */}
-                          <div
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all ${isApproved
-                                ? 'bg-blue-600 text-white font-black shadow-xs'
-                                : isPaid || isDispatched || isDelivered
-                                  ? 'bg-emerald-100 text-emerald-900'
-                                  : 'bg-slate-200/60 text-slate-400'
-                              }`}
-                          >
-                            2. Approved &amp; Bill
-                          </div>
-
-                          {/* 3. Payment */}
-                          <div
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all ${isPaid
-                                ? 'bg-indigo-600 text-white font-black shadow-xs'
-                                : isDispatched || isDelivered
-                                  ? 'bg-emerald-100 text-emerald-900'
-                                  : 'bg-slate-200/60 text-slate-400'
-                              }`}
-                          >
-                            3. Payment
-                          </div>
-
-                          {/* 4. Dispatched */}
-                          <div
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all ${isDispatched
-                                ? 'bg-purple-600 text-white font-black shadow-xs'
-                                : isDelivered
-                                  ? 'bg-emerald-100 text-emerald-900'
-                                  : 'bg-slate-200/60 text-slate-400'
-                              }`}
-                          >
-                            4. Dispatched
-                          </div>
-
-                          {/* 5. Delivered */}
-                          <div
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all ${isDelivered
-                                ? 'bg-emerald-600 text-white font-black shadow-xs'
-                                : 'bg-slate-200/60 text-slate-400'
-                              }`}
-                          >
-                            5. Delivered
-                          </div>
-                        </div>
-
-                        {/* Transparent Explainer Banner */}
-                        <div className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100 flex items-start gap-2">
-                          <span className="text-sm shrink-0">ℹ️</span>
-                          <span className="leading-relaxed">
-                            {isPendingReview && (
-                              <span>
-                                Your order request was received by the admin team. We are checking warehouse inventory and applying your direct selling discounts.
-                              </span>
-                            )}
-                            {isApproved && (
-                              <span>
-                                Order accepted! Your official invoice bill has been generated ({order.invoiceNumber}). Please complete payment using the details shared by your consultant.
-                              </span>
-                            )}
-                            {isPaid && (
-                              <span>
-                                Payment confirmed ({order.paymentMethod || 'Online'}). Your factory-sealed products are being packed for regional hub dispatch.
-                              </span>
-                            )}
-                            {isDispatched && (
-                              <span>
-                                Dispatched via <strong>{order.courierName || 'Courier'}</strong>! Consignment tracking is live. Click &ldquo;Track Package Live&rdquo; below to monitor courier progress.
-                              </span>
-                            )}
-                            {isDelivered && (
-                              <span>
-                                Delivered and confirmed received. Thank you for choosing N-Square Store for genuine Amway wellness essentials!
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                      </div>
+                      {/* Transparent 5-Stage Step Flow Progress (Scrollable Tabs with Auto-Center on Current Status) */}
+                      <OrderFulfillmentPipeline
+                        order={order}
+                        isPendingReview={isPendingReview}
+                        isApproved={isApproved}
+                        isPaid={isPaid}
+                        isDispatched={isDispatched}
+                        isDelivered={isDelivered}
+                      />
 
                       {/* Shipment Live Courier Tracking Box */}
                       {order.trackingNumber && (
                         <div className="p-4 rounded-2xl bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-teal-800 text-white flex items-center justify-center text-lg shrink-0">
-                              🚚
+                            <div className="w-10 h-10 rounded-xl bg-teal-800 text-white flex items-center justify-center shrink-0">
+                              <Truck className="w-5 h-5" />
                             </div>
                             <div>
                               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-900 block">
@@ -821,11 +990,21 @@ export default function ProfilePage() {
 
                             {isDispatched && (
                               <button
+                                disabled={confirmingDeliveryId === order.id}
                                 onClick={() => handleCustomerConfirmReceived(order.id)}
-                                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1"
+                                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                               >
-                                <span>✓</span>
-                                <span>I Received My Order</span>
+                                {confirmingDeliveryId === order.id ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>Confirming...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>I Received My Order</span>
+                                  </>
+                                )}
                               </button>
                             )}
                           </div>
@@ -929,9 +1108,9 @@ export default function ProfilePage() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={() => setViewingInvoiceOrder(order)}
-                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <span>📄</span>
+                            <FileText className="w-3.5 h-3.5 text-slate-600" />
                             <span>View Bill &amp; Invoice</span>
                           </button>
 
@@ -969,8 +1148,8 @@ export default function ProfilePage() {
             </div>
 
             {cartItems.length === 0 ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/80">
-                <span className="text-4xl block mb-3">🛒</span>
+              <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-12 text-center border border-slate-200/80">
+                <ShoppingCart className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <h3 className="font-bold text-slate-800 text-base mb-1">Your Cart is Empty</h3>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto mb-5">
                   Browse Amway nutritional, beauty, and personal care products to add genuine items to your order.
@@ -983,7 +1162,7 @@ export default function ProfilePage() {
                 </Link>
               </div>
             ) : (
-              <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/80 space-y-4">
+              <div className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-sm border border-slate-200/80 space-y-4">
                 <div className="space-y-3 divide-y divide-slate-100">
                   {cartItems.map((item: CartItem) => (
                     <div key={`${item.id}-${item.variant || ''}`} className="pt-3 first:pt-0 flex items-center justify-between gap-4">
@@ -995,7 +1174,9 @@ export default function ProfilePage() {
                         {item.image ? (
                           <img src={item.image} alt={item.name} className="w-12 h-12 object-contain rounded-xl border border-slate-100 bg-white shrink-0 group-hover:border-teal-400 transition-colors" />
                         ) : (
-                          <div className="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center text-lg shrink-0">🌿</div>
+                          <div className="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center text-teal-600 shrink-0">
+                            <Leaf className="w-6 h-6" />
+                          </div>
                         )}
                         <div className="min-w-0">
                           <h4 className="text-xs font-bold text-slate-900 group-hover:text-teal-800 transition-colors truncate">{item.name}</h4>
@@ -1026,7 +1207,7 @@ export default function ProfilePage() {
                           className="text-slate-400 hover:text-red-600 text-xs p-1"
                           title="Remove item"
                         >
-                          ✕
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -1041,14 +1222,14 @@ export default function ProfilePage() {
                   </div>
 
                   <a
-                    href={`https://wa.me/919876543210?text=${encodeURIComponent(
+                    href={`https://wa.me/${SOCIAL_LINKS.whatsappNumber}?text=${encodeURIComponent(
                       `Hello N-Square Store, I am verified user ${user.name} (${user.id}). Please review and process my active cart (${getTotalItems()} items, total ${formatCurrency(getTotalPrice())}).`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-6 py-3 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
                   >
-                    <span>💬</span>
+                    <MessageSquare className="w-4 h-4" />
                     <span>Submit Order Request</span>
                   </a>
                 </div>
@@ -1079,7 +1260,7 @@ export default function ProfilePage() {
             </div>
 
             {/* Profile Grid */}
-            <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200/80 space-y-6">
+            <div className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-8 shadow-sm border border-slate-200/80 space-y-5 sm:space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 mb-1">
@@ -1153,7 +1334,7 @@ export default function ProfilePage() {
                   onClick={() => setActiveTab('request')}
                   className="w-full sm:w-auto px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>📝</span>
+                  <FileEdit className="w-4 h-4" />
                   <span>Submit Update Request</span>
                 </button>
               </div>
@@ -1174,17 +1355,17 @@ export default function ProfilePage() {
             </div>
 
             {/* Submission Form */}
-            <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200/80">
+            <div className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-8 shadow-sm border border-slate-200/80">
               <form onSubmit={handleCreateRequest} className="space-y-4">
                 {requestSuccess && (
                   <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2">
-                    <span>✓</span>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>{requestSuccess}</span>
                   </div>
                 )}
                 {requestError && (
                   <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2">
-                    <span>⚠️</span>
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
                     <span>{requestError}</span>
                   </div>
                 )}
@@ -1198,10 +1379,10 @@ export default function ProfilePage() {
                     onChange={(e) => setRequestType(e.target.value as any)}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-teal-600 focus:bg-white outline-none cursor-pointer"
                   >
-                    <option value="ADDRESS_CHANGE">🏠 Change Delivery / Shipping Address</option>
-                    <option value="PROFILE_UPDATE">📱 Update Contact Number, Name, or Email</option>
-                    <option value="PASSWORD_RESET">🔑 Custom Password Reset Request</option>
-                    <option value="GENERAL_INQUIRY">💬 General Account / Order Inquiry</option>
+                    <option value="ADDRESS_CHANGE">Change Delivery / Shipping Address</option>
+                    <option value="PROFILE_UPDATE">Update Contact Number, Name, or Email</option>
+                    <option value="PASSWORD_RESET">Custom Password Reset Request</option>
+                    <option value="GENERAL_INQUIRY">General Account / Order Inquiry</option>
                   </select>
                 </div>
 
@@ -1365,9 +1546,19 @@ export default function ProfilePage() {
                 <button
                   type="submit"
                   disabled={requestSubmitting}
-                  className="px-6 py-3 bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
+                  className="px-6 py-3 bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition-all disabled:opacity-75 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>{requestSubmitting ? 'Submitting...' : '🚀 Submit Request to Administrator'}</span>
+                  {requestSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                      <span>Submitting Request...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span>Submit Request to Administrator</span>
+                    </>
+                  )}
                 </button>
               </form>
             </div>
@@ -1409,12 +1600,24 @@ export default function ProfilePage() {
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-xs font-bold text-slate-900">{req.id}</span>
-                            <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                            <span className="text-[10px] sm:text-xs font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
                               {req.requestType.replace('_', ' ')}
                             </span>
                           </div>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusBadges[req.status] || 'bg-slate-100 text-slate-700'}`}>
-                            {req.status === 'OPEN' ? '⏳ Under Review' : req.status === 'RESOLVED' ? '✅ Resolved' : 'Declined'}
+                          <span className={`text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${statusBadges[req.status] || 'bg-slate-100 text-slate-700'}`}>
+                            {req.status === 'OPEN' ? (
+                              <>
+                                <Clock className="w-3 h-3 text-amber-700" />
+                                <span>Under Review</span>
+                              </>
+                            ) : req.status === 'RESOLVED' ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                <span>Resolved</span>
+                              </>
+                            ) : (
+                              <span>Declined</span>
+                            )}
                           </span>
                         </div>
 
@@ -1442,8 +1645,11 @@ export default function ProfilePage() {
 
                         {req.adminNotes && (
                           <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-950">
-                            <strong className="block text-[11px] text-teal-900 font-bold mb-0.5">👨‍💼 Administrator Response:</strong>
-                            {req.adminNotes}
+                            <strong className="inline-flex items-center gap-1.5 text-xs text-teal-900 font-bold mb-1">
+                              <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                              <span>Administrator Response:</span>
+                            </strong>
+                            <div>{req.adminNotes}</div>
                           </div>
                         )}
 
@@ -1465,6 +1671,19 @@ export default function ProfilePage() {
         <InvoiceModal
           order={viewingInvoiceOrder}
           onClose={() => setViewingInvoiceOrder(null)}
+        />
+      )}
+
+      {/* Cart Sync & Merge Modal on Login */}
+      {pendingUser && (
+        <CartMergeModal
+          isOpen={isCartMergeModalOpen}
+          user={pendingUser}
+          guestItems={useCartStore.getState().items}
+          accountItems={pendingUser.cart || []}
+          onAdd={handleAddGuestCart}
+          onLeave={handleRejectGuestCart}
+          isLoading={isMergeLoading}
         />
       )}
     </div>

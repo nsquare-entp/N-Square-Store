@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { FileText, Printer, X, Truck } from 'lucide-react';
 import { CustomerOrder } from '../../types/user';
 import { SOCIAL_LINKS } from '../../config/social';
 
@@ -31,7 +32,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
         {/* Modal Top Actions (Hidden on Print) */}
         <div className="print:hidden bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">
-            <span className="text-base">📄</span>
+            <FileText className="w-4 h-4 text-teal-400 shrink-0" />
             <span className="text-xs sm:text-sm font-bold">Official Order Bill &amp; Invoice Preview</span>
             <span className="text-[10px] bg-teal-500/20 text-teal-300 border border-teal-400/30 px-2 py-0.5 rounded-full font-bold">
               {order.status}
@@ -42,15 +43,15 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               onClick={handlePrint}
               className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <span>🖨️</span>
+              <Printer className="w-3.5 h-3.5 shrink-0" />
               <span>Print / Save PDF</span>
             </button>
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Close"
             >
-              ✕
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -115,8 +116,9 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
                 {order.shippingAddress || 'Customer Address on Record'}
               </p>
               {order.courierName && (
-                <p className="text-teal-800 font-bold mt-1.5 flex items-center gap-1">
-                  <span>🚚 Courier:</span>
+                <p className="text-teal-800 font-bold mt-1.5 flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                  <span>Courier:</span>
                   <span>{order.courierName}</span>
                   {order.trackingNumber && <span className="font-mono">({order.trackingNumber})</span>}
                 </p>

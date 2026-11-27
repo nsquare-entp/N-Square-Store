@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getContactSettings, updateContactSettings } from '../../../services/contactService';
+import { getContactSettings, updateContactSettings, syncContactFromSupabase } from '../../../services/contactService';
 import { verifyAdminRequest } from '../../../utils/adminAuth';
+import { isSupabaseConfigured } from '../../../utils/supabase';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
+    if (isSupabaseConfigured) {
+      await syncContactFromSupabase();
+    }
     const contact = getContactSettings();
     return NextResponse.json({ success: true, contact });
   } catch (err: any) {

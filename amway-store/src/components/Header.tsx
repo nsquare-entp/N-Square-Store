@@ -53,7 +53,7 @@ export default function Header() {
             </div>
             <div className="flex flex-col min-w-0">
               <span className="font-extrabold text-base sm:text-lg md:text-xl tracking-tight text-slate-950 truncate">
-                N-Square <span className="text-teal-700">Official</span>
+                N-Square <span className="text-teal-700">Store</span>
               </span>
               <span className="text-[10px] sm:text-xs text-slate-500 font-medium tracking-tight truncate">
                 Authorized Amway Partner
@@ -119,10 +119,10 @@ export default function Header() {
 
         {/* Right Actions: Account Link & Cart Trigger */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {/* User Account / Sign In Link */}
+          {/* User Account / Sign In Link (Visible on sm+ screens; on mobile, accessed via bottom navigation) */}
           <Link
             href="/profile"
-            className="flex items-center gap-2 text-sm font-semibold px-3 py-2 rounded-xl border border-slate-200/90 hover:border-teal-600 hover:bg-teal-50/50 transition-all text-slate-700"
+            className="hidden sm:flex items-center gap-2 text-sm font-semibold px-3 py-2 rounded-xl border border-slate-200/90 hover:border-teal-600 hover:bg-teal-50/50 transition-all text-slate-700"
             title={mounted && isAuthenticated && user ? `Signed in as ${user.name}` : 'Customer Login'}
           >
             {mounted && isAuthenticated && user ? (

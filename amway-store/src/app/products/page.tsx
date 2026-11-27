@@ -1,5 +1,6 @@
 import { getCatalog, syncCatalogFromSupabase } from '../../services/catalogService';
 import { getGlobalCategories, syncCategoriesFromSupabase } from '../../services/categoryService';
+import { getAllStockCached } from '../../services/stockService';
 import { isSupabaseConfigured } from '../../utils/supabase';
 import ProductsPageClient from '../../components/ProductsPageClient';
 
@@ -24,10 +25,13 @@ export default async function ProductsPage() {
     if (syncedCats && syncedCats.length > 0) categories = syncedCats;
   }
 
+  const initialStock = getAllStockCached();
+
   return (
     <ProductsPageClient
       initialProducts={products}
       initialCategories={categories}
+      initialStock={initialStock}
     />
   );
 }

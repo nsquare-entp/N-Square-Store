@@ -1,14 +1,16 @@
 import './globals.css';
 import Header from '../components/Header';
-import Footer from '../components/Footer';
 import CartSidebar from '../components/CartSidebar';
 import FloatingChat from '../components/FloatingChat';
 import MobileBottomNav from '../components/MobileBottomNav';
+import ScrollToTop from '../components/ScrollToTop';
+import GlobalDialog from '../components/ui/GlobalDialog';
+import CartPriceSync from '../components/CartPriceSync';
 
 export const metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://nsquarestore.com'),
-  title: 'N-Square Official | Amway Direct Selling Partner',
-  description: 'Official N-Square Official direct selling portal for authentic Amway nutrition, wellness, beauty, and home essentials with direct member discounts.',
+  title: 'N-Square Store | Amway Direct Selling Partner',
+  description: 'N-Square Store direct selling portal for authentic Amway nutrition, wellness, beauty, and home essentials with direct member discounts.',
   icons: {
     icon: [
       { url: '/images/logo.png', type: 'image/png' },
@@ -46,6 +48,12 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-slate-50/50 text-slate-800 antialiased font-sans flex flex-col overflow-x-clip w-full max-w-full">
+        {/* Instant Scroll to Top on Page Transitions */}
+        <ScrollToTop />
+
+        {/* Global Live Cart Price Synchronizer */}
+        <CartPriceSync />
+
         {/* Global Frosted Glass Header (Suppressed on Admin & Gallery) */}
         <Header />
 
@@ -53,9 +61,6 @@ export default function RootLayout({
         <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-5 sm:space-y-8 mobile-nav-clearance">
           {children}
         </main>
-
-        {/* Simple, Attractive Minimalist White Footer (Suppressed on Admin & Gallery) */}
-        <Footer />
 
         {/* Global Slide-Over Cart Drawer */}
         <CartSidebar />
@@ -65,6 +70,9 @@ export default function RootLayout({
 
         {/* Mobile Sticky Bottom Navigation (Phone screens only, Suppressed on Admin & Gallery) */}
         <MobileBottomNav />
+
+        {/* Global Styled Dialog Modal (Replaces browser alerts/confirms with custom styled UI) */}
+        <GlobalDialog />
       </body>
     </html>
   );

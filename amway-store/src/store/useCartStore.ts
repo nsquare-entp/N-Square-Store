@@ -22,11 +22,21 @@ export interface LastAddedItem {
   timestamp: number;
 }
 
+export interface PriceChangeNotice {
+  id: string;
+  name: string;
+  oldPrice: number;
+  newPrice: number;
+  oldMrp?: number;
+  newMrp?: number;
+}
+
 interface CartStore {
   items: CartItem[];
   isSidebarOpen: boolean;
   lastAddedItem: LastAddedItem | null;
-  clearLastAddedItem: () => void;
+  lastPriceChanges: PriceChangeNotice[];
+  clearPriceChanges: () => void;
   openSidebar: () => void;
   closeSidebar: () => void;
   toggleSidebar: () => void;
@@ -34,11 +44,37 @@ interface CartStore {
   updateQty: (id: string, qty: number) => void;
   removeItem: (id: string) => void;
   clearCart: () => void;
+  resetLocalCart: () => void;
   setCartItems: (items: CartItem[]) => void;
+  refreshCartPrices: (catalog?: any[]) => Promise<{ updatedCount: number; priceChanges: PriceChangeNotice[] }>;
   getTotalItems: () => number;
   getTotalPrice: () => number;
   getTotalMrp: () => number;
   getTotalSavings: () => number;
+}
+
+export function mergeCartItems(current: CartItem[], incoming: CartItem[]): CartItem[] {
+  const map = new Map<string, CartItem>();
+
+  for (const item of current) {
+    const key = item.sku || item.id;
+    map.set(key, { ...item });
+  }
+
+  for (const item of incoming) {
+    const key = item.sku || item.id;
+    if (map.has(key)) {
+      const existing = map.get(key)!;
+      map.set(key, {
+        ...existing,
+        qty: existing.qty + (item.qty || 1),
+      });
+    } else {
+      map.set(key, { ...item });
+    }
+  }
+
+  return Array.from(map.values());
 }
 
 function syncToAuthIfLoggedIn(items: CartItem[]) {
@@ -58,8 +94,10 @@ export const useCartStore = create<CartStore>()(
       items: [],
       isSidebarOpen: false,
       lastAddedItem: null,
+      lastPriceChanges: [],
 
       clearLastAddedItem: () => set({ lastAddedItem: null }),
+      clearPriceChanges: () => set({ lastPriceChanges: [] }),
 
       openSidebar: () => {
         if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -138,8 +176,62 @@ export const useCartStore = create<CartStore>()(
         syncToAuthIfLoggedIn([]);
       },
 
+      resetLocalCart: () => {
+        set({ items: [], lastAddedItem: null });
+      },
+
       setCartItems: (items) => {
         set({ items });
+      },
+
+      refreshCartPrices: async (catalog) => {
+        const currentItems = get().items;
+        if (!currentItems || currentItems.length === 0) {
+          return { updatedCount: 0, priceChanges: [] };
+        }
+
+        try {
+          const res = await fetch('/api/cart/refresh', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: currentItems }),
+            cache: 'no-store',
+          });
+          const data = await res.json();
+          if (data.success && Array.isArray(data.items)) {
+            if (data.updatedCount > 0) {
+              set({ items: data.items, lastPriceChanges: data.priceChanges || [] });
+              syncToAuthIfLoggedIn(data.items);
+            }
+            return { updatedCount: data.updatedCount || 0, priceChanges: data.priceChanges || [] };
+          }
+        } catch (e) {
+          console.warn('API cart refresh note:', e);
+        }
+
+        // Fallback: client-side reprice with catalog
+        let cat = catalog;
+        if (!cat) {
+          try {
+            const prodRes = await fetch('/api/products?_t=' + Date.now(), { cache: 'no-store' });
+            const prodData = await prodRes.json();
+            cat = prodData.products;
+          } catch {
+            return { updatedCount: 0, priceChanges: [] };
+          }
+        }
+
+        if (cat && Array.isArray(cat)) {
+          const { repriceCartWithCatalog } = await import('../utils/cartPricing');
+          const { updatedCart, hasChanges, priceChanges } = repriceCartWithCatalog(currentItems, cat);
+          if (hasChanges) {
+            set({ items: updatedCart, lastPriceChanges: priceChanges });
+            syncToAuthIfLoggedIn(updatedCart);
+          }
+          return { updatedCount: priceChanges.length, priceChanges };
+        }
+
+        return { updatedCount: 0, priceChanges: [] };
       },
 
       getTotalItems: () => {

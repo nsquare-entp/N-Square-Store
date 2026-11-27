@@ -1,0 +1,547 @@
+{
+  "mockUsers": [
+    {
+      "id": "USR-MVQ64JPL-8ATP",
+      "mobile": "9876500003",
+      "email": "amit.suspended@example.com",
+      "name": "Amit Suspended",
+      "password": "Amit@Pass789",
+      "address": {},
+      "cart": [],
+      "status": "ACTIVE",
+      "notes": "KYC documents received and verified. Account activated.",
+      "createdAt": "2026-10-27T04:11:12.969+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-10-31T13:23:58.462+00:00"
+    },
+    {
+      "id": "USR-MVQ64JP6-V27X",
+      "mobile": "+91 98765-00002",
+      "email": "PRIYA.SHARMA@EXAMPLE.COM",
+      "name": "Priya Sharma",
+      "password": "Priya@NewPass2026",
+      "address": {
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "street": "22 Indiranagar 100ft Road",
+        "pincode": "560038"
+      },
+      "cart": [
+        {
+          "id": "123785ID",
+          "mrp": 5495,
+          "qty": 1,
+          "sku": "123785ID",
+          "name": "Artistry Skin Nutrition™ Vitamin C+HA3 Daily Serum",
+          "image": "https://media.amway.in/sys-master/images/h02/hbb/9380629708830/EIA.w800.h800.123785ID_1.png",
+          "price": 4945,
+          "variant": "12 ml"
+        },
+        {
+          "id": "285431ID",
+          "mrp": 125,
+          "qty": 3,
+          "sku": "285431ID",
+          "name": "XS™ Energy Drink - Citrus Blast (Can)",
+          "image": "https://media.amway.in/sys-master/images/h04/h82/9163618484254/EIA.w800.h800.285431ID_1.png",
+          "price": 110,
+          "variant": "250 ml"
+        }
+      ],
+      "status": "ACTIVE",
+      "notes": "Inquiry LEAD-202. Focuses on skincare and nutrition.",
+      "createdAt": "2026-10-27T04:11:12.954+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-10-27T04:11:13.264+00:00"
+    },
+    {
+      "id": "USR-MVQ64JOU-JCYH",
+      "mobile": "9876500001",
+      "email": "rohan.gupta@example.com",
+      "name": "Rohan Gupta",
+      "password": "Rohan@Pass123",
+      "address": {
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "street": "Plot 77, Bandra West",
+        "pincode": "400050"
+      },
+      "cart": [
+        {
+          "id": "329861ID",
+          "mrp": 4140,
+          "qty": 2,
+          "sku": "329861ID",
+          "name": "NUTRILITE® All Plant Protein Powder",
+          "image": "/images/products/329861ID.png",
+          "price": 3591,
+          "variant": "1 kg"
+        },
+        {
+          "id": "296551ID",
+          "mrp": 2349,
+          "qty": 1,
+          "sku": "296551ID",
+          "name": "NUTRILITE® Daily Plus (120 Tablets)",
+          "image": "https://media.amway.in/sys-master/images/h4a/h5d/9373752131614/EIA.w800.h800.296551ID_1.png",
+          "price": 2043,
+          "variant": "120 Tablets"
+        }
+      ],
+      "status": "ACTIVE",
+      "notes": "Temporarily suspended per administrative review.",
+      "createdAt": "2026-10-27T04:11:12.942+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-10-27T04:11:13.028+00:00"
+    },
+    {
+      "id": "USR-MVQ502DT-7VIB",
+      "mobile": "9876500003",
+      "email": "amit.suspended@example.com",
+      "name": "Amit Suspended",
+      "password": "Amit@Pass789",
+      "address": {},
+      "cart": [],
+      "status": "ACTIVE",
+      "notes": "KYC documents received and verified. Account activated.",
+      "createdAt": "2026-10-27T03:39:44.273+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-10-27T03:39:45.466+00:00"
+    },
+    {
+      "id": "USR-MVQ502DK-312Z",
+      "mobile": "+91 98765-00002",
+      "email": "PRIYA.SHARMA@EXAMPLE.COM",
+      "name": "Priya Sharma",
+      "password": "Priya@NewPass2026",
+      "address": {
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "street": "22 Indiranagar 100ft Road",
+        "pincode": "560038"
+      },
+      "cart": [
+        {
+          "id": "123785ID",
+          "mrp": 5495,
+          "qty": 1,
+          "sku": "123785ID",
+          "name": "Artistry Skin Nutrition™ Vitamin C+HA3 Daily Serum",
+          "image": "https://media.amway.in/sys-master/images/h02/hbb/9380629708830/EIA.w800.h800.123785ID_1.png",
+          "price": 4945,
+          "variant": "12 ml"
+        },
+        {
+          "id": "285431ID",
+          "mrp": 125,
+          "qty": 3,
+          "sku": "285431ID",
+          "name": "XS™ Energy Drink - Citrus Blast (Can)",
+          "image": "https://media.amway.in/sys-master/images/h04/h82/9163618484254/EIA.w800.h800.285431ID_1.png",
+          "price": 110,
+          "variant": "250 ml"
+        }
+      ],
+      "status": "ACTIVE",
+      "notes": "Inquiry LEAD-202. Focuses on skincare and nutrition.",
+      "createdAt": "2026-10-27T03:39:44.264+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-10-27T03:39:45.449+00:00"
+    },
+    {
+      "id": "USR-MVQ502DA-O4TZ",
+      "mobile": "9876500001",
+      "email": "rohan.gupta@example.com",
+      "name": "Rohan Gupta",
+      "password": "Rohan@Pass123",
+      "address": {
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "street": "Plot 77, Bandra West",
+        "pincode": "400050"
+      },
+      "cart": [
+        {
+          "id": "329861ID",
+          "mrp": 4140,
+          "qty": 2,
+          "sku": "329861ID",
+          "name": "NUTRILITE® All Plant Protein Powder",
+          "image": "/images/products/329861ID.png",
+          "price": 3591,
+          "variant": "1 kg"
+        },
+        {
+          "id": "296551ID",
+          "mrp": 2349,
+          "qty": 1,
+          "sku": "296551ID",
+          "name": "NUTRILITE® Daily Plus (120 Tablets)",
+          "image": "https://media.amway.in/sys-master/images/h4a/h5d/9373752131614/EIA.w800.h800.296551ID_1.png",
+          "price": 2043,
+          "variant": "120 Tablets"
+        }
+      ],
+      "status": "ACTIVE",
+      "notes": "Temporarily suspended per administrative review.",
+      "createdAt": "2026-10-27T03:39:44.254+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-10-27T03:39:44.37+00:00"
+    },
+    {
+      "id": "USR-MVP4Z5UB",
+      "mobile": "9811223344",
+      "email": "anjali@example.com",
+      "name": "Anjali Verma",
+      "password": "Anjali@Secure456",
+      "address": {
+        "city": "New Delhi",
+        "state": "Delhi",
+        "street": "12 Golf Links",
+        "pincode": "110003"
+      },
+      "inquiryId": "lead-test-01",
+      "cart": [],
+      "status": "ACTIVE",
+      "notes": "Verified via WhatsApp inquiry. Interested in Nutrilite Salmon Omega-3.",
+      "createdAt": "2026-10-26T10:51:15.924+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00"
+    },
+    {
+      "id": "USR-1001",
+      "mobile": "9820192831",
+      "email": "vikram.sharma@example.com",
+      "name": "Vikram Sharma",
+      "password": "Nsquare@123",
+      "address": {
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "street": "Flat 402, Green Meadows, Indiranagar",
+        "pincode": "560038"
+      },
+      "inquiryId": "LEAD-101",
+      "cart": [
+        {
+          "id": "329158ID",
+          "mrp": 1691,
+          "qty": 1,
+          "sku": "329158ID",
+          "name": "Nutrilite Weight Management Shake Mix (Coffee Flavor)",
+          "image": "https://media.amway.in/sys-master/images/hf4/h2f/9263940796446/EIA.w800.h800.329158ID_1.png",
+          "price": 1579.2,
+          "variant": "450g"
+        },
+        {
+          "id": "329954ID",
+          "mrp": 5561,
+          "qty": 1,
+          "sku": "329954ID",
+          "name": "XS™ Whey Protein Powder Formula 2 Chocolate",
+          "image": "https://media.amway.in/sys-master/images/h8c/h34/9268937621534/EIA.w800.h800.329954ID_1.png",
+          "price": 5195.4,
+          "variant": "1kg"
+        },
+        {
+          "id": "312356ID",
+          "mrp": 1691,
+          "qty": 1,
+          "sku": "312356ID",
+          "name": "Nutrilite Weight Management Shake Mix (Chocolate Flavor)",
+          "image": "https://media.amway.in/sys-master/images/h74/h95/9263941615646/EIA.w800.h800.312356ID_1.png",
+          "price": 1579.2,
+          "variant": "450g"
+        }
+      ],
+      "status": "ACTIVE",
+      "notes": "Verified consultant customer. Consumes Nutrilite daily for fitness & joint recovery.",
+      "createdAt": "2026-10-20T10:30:00+00:00",
+      "updatedAt": "2026-11-24T07:46:14.818003+00:00",
+      "lastLoginAt": "2026-11-20T15:48:18.014+00:00"
+    }
+  ],
+  "mockOrders": [
+    {
+      "id": "ORD-2026-MVWH37Q9",
+      "userId": "USR-MVQ64JPL-8ATP",
+      "userName": "Amit Suspended",
+      "userMobile": "9876500003",
+      "userEmail": "amit.suspended@example.com",
+      "shippingAddress": "hi",
+      "items": [
+        {
+          "id": "329878ID",
+          "mrp": 1175,
+          "qty": 1,
+          "sku": "329878ID",
+          "name": "NUTRILITE® All Plant Protein Powder",
+          "image": "https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png",
+          "price": 990,
+          "variant": "200 g"
+        },
+        {
+          "id": "313505ID",
+          "mrp": 1289,
+          "qty": 1,
+          "sku": "313505ID",
+          "name": "NUTRILITE® Daily",
+          "image": "https://media.amway.in/sys-master/images/h87/ha6/9263157968926/EIA.w800.h800.313504ID_1.png",
+          "price": 1147,
+          "variant": "60 Tablets"
+        },
+        {
+          "id": "329879ID",
+          "mrp": 1879,
+          "qty": 1,
+          "sku": "329879ID",
+          "name": "NUTRILITE® Concentrated Fruits and Vegetables",
+          "image": "https://media.amway.in/sys-master/images/h22/ha8/9263162589214/EIA.w800.h800.329879ID_1.png",
+          "price": 1755.6,
+          "variant": "60 Tablets"
+        }
+      ],
+      "totalAmount": 3892.6,
+      "savings": 0,
+      "discountAmount": 0,
+      "deliveryCharge": 0,
+      "finalPayableAmount": 3892.6,
+      "status": "DELIVERED",
+      "paymentStatus": "PAID",
+      "paymentMethod": "UPI",
+      "paymentRefNumber": "555",
+      "paidAt": "2026-10-31T14:08:58.77+00:00",
+      "invoiceNumber": "INV-2026-5482",
+      "invoiceDate": "2026-10-31T14:07:55.044+00:00",
+      "courierName": "Delhivery Surface",
+      "trackingNumber": "444444444",
+      "trackingUrl": "https://www.delhivery.com/track/package/444444444",
+      "deliveredAt": "2026-10-31T14:10:13.179+00:00",
+      "createdAt": "2026-10-31T14:04:43.617+00:00",
+      "updatedAt": "2026-11-24T06:30:04.211767+00:00"
+    },
+    {
+      "id": "ORD-2026-MVQ64JU3",
+      "userId": "USR-MVQ64JP6-V27X",
+      "userName": "Priya Sharma",
+      "userMobile": "+91 98765-00002",
+      "userEmail": "PRIYA.SHARMA@EXAMPLE.COM",
+      "shippingAddress": "22 Indiranagar 100ft Road, Bengaluru, Karnataka - 560038",
+      "items": [
+        {
+          "id": "123785ID",
+          "mrp": 5495,
+          "qty": 1,
+          "sku": "123785ID",
+          "name": "Artistry Skin Nutrition™ Vitamin C+HA3 Daily Serum",
+          "image": "https://media.amway.in/sys-master/images/h02/hbb/9380629708830/EIA.w800.h800.123785ID_1.png",
+          "price": 4945,
+          "variant": "12 ml"
+        },
+        {
+          "id": "285431ID",
+          "mrp": 125,
+          "qty": 3,
+          "sku": "285431ID",
+          "name": "XS™ Energy Drink - Citrus Blast (Can)",
+          "image": "https://media.amway.in/sys-master/images/h04/h82/9163618484254/EIA.w800.h800.285431ID_1.png",
+          "price": 110,
+          "variant": "250 ml"
+        }
+      ],
+      "totalAmount": 5275,
+      "totalMrp": 5870,
+      "savings": 595,
+      "discountAmount": 0,
+      "deliveryCharge": 0,
+      "finalPayableAmount": 5275,
+      "status": "CONFIRMED",
+      "paymentStatus": "PAID",
+      "invoiceUrl": "/invoices/INV-2026-B202.pdf",
+      "courierName": "Delhivery Surface",
+      "trackingNumber": "DEL-5566778899",
+      "trackingUrl": "https://www.delhivery.com/track/package/DEL-5566778899",
+      "orderNotes": "Dispatched from South Regional Fulfillment Center.",
+      "createdAt": "2026-10-27T04:11:13.131+00:00",
+      "updatedAt": "2026-11-24T06:30:04.211767+00:00"
+    },
+    {
+      "id": "ORD-2026-MVQ64JTS",
+      "userId": "USR-MVQ64JOU-JCYH",
+      "userName": "Rohan Gupta",
+      "userMobile": "9876500001",
+      "userEmail": "rohan.gupta@example.com",
+      "shippingAddress": "15 Marine Drive, Mumbai, Maharashtra - 400020",
+      "items": [
+        {
+          "id": "329861ID",
+          "mrp": 4140,
+          "qty": 2,
+          "sku": "329861ID",
+          "name": "NUTRILITE® All Plant Protein Powder 1kg",
+          "image": "https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png",
+          "price": 3591,
+          "variant": "1 kg"
+        },
+        {
+          "id": "296551ID",
+          "mrp": 2349,
+          "qty": 1,
+          "sku": "296551ID",
+          "name": "NUTRILITE® Daily Plus (120 Tablets)",
+          "image": "https://media.amway.in/sys-master/images/h4a/h5d/9373752131614/EIA.w800.h800.296551ID_1.png",
+          "price": 2043,
+          "variant": "120 Tablets"
+        }
+      ],
+      "totalAmount": 9225,
+      "totalMrp": 10629,
+      "savings": 1404,
+      "discountAmount": 0,
+      "deliveryCharge": 0,
+      "finalPayableAmount": 9225,
+      "status": "DELIVERED",
+      "paymentStatus": "PAID",
+      "invoiceUrl": "/invoices/INV-2026-A101.pdf",
+      "courierName": "Blue Dart Express",
+      "trackingNumber": "BLD-9988112233",
+      "trackingUrl": "https://www.bluedart.com/tracking?trackNumber=BLD-9988112233",
+      "orderNotes": "Successfully delivered and signed by customer at Mumbai residence.",
+      "createdAt": "2026-10-27T04:11:13.12+00:00",
+      "updatedAt": "2026-11-24T06:30:04.211767+00:00"
+    },
+    {
+      "id": "ORD-2026-MVQ5035D",
+      "userId": "USR-MVQ502DK-312Z",
+      "userName": "Priya Sharma",
+      "userMobile": "+91 98765-00002",
+      "userEmail": "PRIYA.SHARMA@EXAMPLE.COM",
+      "shippingAddress": "22 Indiranagar 100ft Road, Bengaluru, Karnataka - 560038",
+      "items": [
+        {
+          "id": "123785ID",
+          "mrp": 5495,
+          "qty": 1,
+          "sku": "123785ID",
+          "name": "Artistry Skin Nutrition™ Vitamin C+HA3 Daily Serum",
+          "image": "https://media.amway.in/sys-master/images/h02/hbb/9380629708830/EIA.w800.h800.123785ID_1.png",
+          "price": 4945,
+          "variant": "12 ml"
+        },
+        {
+          "id": "285431ID",
+          "mrp": 125,
+          "qty": 3,
+          "sku": "285431ID",
+          "name": "XS™ Energy Drink - Citrus Blast (Can)",
+          "image": "https://media.amway.in/sys-master/images/h04/h82/9163618484254/EIA.w800.h800.285431ID_1.png",
+          "price": 110,
+          "variant": "250 ml"
+        }
+      ],
+      "totalAmount": 5275,
+      "totalMrp": 5870,
+      "savings": 595,
+      "discountAmount": 0,
+      "deliveryCharge": 0,
+      "finalPayableAmount": 5275,
+      "status": "CONFIRMED",
+      "paymentStatus": "PAID",
+      "invoiceUrl": "/invoices/INV-2026-B202.pdf",
+      "courierName": "Delhivery Surface",
+      "trackingNumber": "DEL-5566778899",
+      "trackingUrl": "https://www.delhivery.com/track/package/DEL-5566778899",
+      "orderNotes": "Dispatched from South Regional Fulfillment Center.",
+      "createdAt": "2026-10-27T03:39:45.265+00:00",
+      "updatedAt": "2026-11-24T06:30:04.211767+00:00"
+    },
+    {
+      "id": "ORD-2026-MVQ50351",
+      "userId": "USR-MVQ502DA-O4TZ",
+      "userName": "Rohan Gupta",
+      "userMobile": "9876500001",
+      "userEmail": "rohan.gupta@example.com",
+      "shippingAddress": "15 Marine Drive, Mumbai, Maharashtra - 400020",
+      "items": [
+        {
+          "id": "329861ID",
+          "mrp": 4140,
+          "qty": 2,
+          "sku": "329861ID",
+          "name": "NUTRILITE® All Plant Protein Powder 1kg",
+          "image": "https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png",
+          "price": 3591,
+          "variant": "1 kg"
+        },
+        {
+          "id": "296551ID",
+          "mrp": 2349,
+          "qty": 1,
+          "sku": "296551ID",
+          "name": "NUTRILITE® Daily Plus (120 Tablets)",
+          "image": "https://media.amway.in/sys-master/images/h4a/h5d/9373752131614/EIA.w800.h800.296551ID_1.png",
+          "price": 2043,
+          "variant": "120 Tablets"
+        }
+      ],
+      "totalAmount": 9225,
+      "totalMrp": 10629,
+      "savings": 1404,
+      "discountAmount": 0,
+      "deliveryCharge": 0,
+      "finalPayableAmount": 9225,
+      "status": "DELIVERED",
+      "paymentStatus": "PAID",
+      "invoiceUrl": "/invoices/INV-2026-A101.pdf",
+      "courierName": "Blue Dart Express",
+      "trackingNumber": "BLD-9988112233",
+      "trackingUrl": "https://www.bluedart.com/tracking?trackNumber=BLD-9988112233",
+      "orderNotes": "Successfully delivered and signed by customer at Mumbai residence.",
+      "createdAt": "2026-10-27T03:39:45.253+00:00",
+      "updatedAt": "2026-11-24T06:30:04.211767+00:00"
+    },
+    {
+      "id": "ORD-2026-1001",
+      "userId": "USR-1001",
+      "userName": "Vikram Sharma",
+      "userMobile": "9876543210",
+      "userEmail": "vikram.sharma@example.com",
+      "shippingAddress": "Flat 402, Green Meadows, Indiranagar, Bengaluru, Karnataka - 560038",
+      "items": [
+        {
+          "id": "329861ID",
+          "mrp": 4140,
+          "qty": 1,
+          "sku": "329861ID",
+          "name": "NUTRILITE® All Plant Protein Powder 1kg",
+          "image": "https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png",
+          "price": 3591,
+          "variant": "1 kg"
+        },
+        {
+          "id": "296551ID",
+          "mrp": 2349,
+          "qty": 1,
+          "sku": "296551ID",
+          "name": "NUTRILITE® Daily Plus (120 Tablets)",
+          "image": "https://media.amway.in/sys-master/images/h4a/h5d/9373752131614/EIA.w800.h800.296551ID_1.png",
+          "price": 2043,
+          "variant": "120 Tablets"
+        }
+      ],
+      "totalAmount": 5634,
+      "totalMrp": 6489,
+      "savings": 855,
+      "discountAmount": 0,
+      "deliveryCharge": 0,
+      "finalPayableAmount": 5634,
+      "status": "DISPATCHED",
+      "paymentStatus": "PAID",
+      "invoiceUrl": "/invoices/INV-2026-1001.pdf",
+      "courierName": "Blue Dart Express",
+      "trackingNumber": "BLD-982341829",
+      "trackingUrl": "https://www.bluedart.com/tracking?trackNumber=BLD-982341829",
+      "orderNotes": "Factory-sealed batch dispatched from Amway India regional hub.",
+      "createdAt": "2026-10-24T14:15:00+00:00",
+      "updatedAt": "2026-11-24T06:30:04.211767+00:00"
+    }
+  ]
+}

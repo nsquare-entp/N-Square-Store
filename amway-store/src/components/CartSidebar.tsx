@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShoppingCart, ShoppingBag, MessageSquare } from 'lucide-react';
+import { ShoppingCart, ShoppingBag, MessageSquare, Check, X } from 'lucide-react';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import confetti from 'canvas-confetti';
@@ -48,6 +48,13 @@ export default function CartSidebar() {
     }
   }, [isSidebarOpen]);
 
+  // Ensure cart items match live catalog prices whenever sidebar is opened
+  useEffect(() => {
+    if (isSidebarOpen && items.length > 0) {
+      useCartStore.getState().refreshCartPrices();
+    }
+  }, [isSidebarOpen, items.length]);
+
   if (!isSidebarOpen) return null;
   if (typeof window !== 'undefined' && window.innerWidth < 768) return null;
 
@@ -77,13 +84,13 @@ export default function CartSidebar() {
 
     let msg = `*NEW ORDER - N-SQUARE STORE*\n`;
     msg += `--------------------------------------\n`;
-    if (resolvedName) msg += `👤 *Customer:* ${resolvedName}\n`;
-    if (resolvedPhone) msg += `📱 *Phone:* ${resolvedPhone}\n`;
-    if (resolvedCity) msg += `📍 *Delivery City:* ${resolvedCity}\n`;
+    if (resolvedName) msg += `*Customer:* ${resolvedName}\n`;
+    if (resolvedPhone) msg += `*Phone:* ${resolvedPhone}\n`;
+    if (resolvedCity) msg += `*Delivery City:* ${resolvedCity}\n`;
     msg += `--------------------------------------\n`;
-    msg += `🛒 *Items Ordered:*\n${orderItemsSummary}\n`;
+    msg += `*Items Ordered:*\n${orderItemsSummary}\n`;
     msg += `--------------------------------------\n`;
-    msg += `💰 *Total Amount:* ₹${totalPrice.toLocaleString('en-IN')}\n`;
+    msg += `*Total Amount:* ₹${totalPrice.toLocaleString('en-IN')}\n`;
     msg += `--------------------------------------\n`;
     msg += `Please confirm my order and share estimated dispatch date. Thank you!`;
 
@@ -105,7 +112,7 @@ export default function CartSidebar() {
     }).catch((e) => console.log('Lead record notice:', e));
 
     const encoded = encodeURIComponent(msg);
-    const targetNumber = SOCIAL_LINKS.whatsappNumber || '919876543210'; 
+    const targetNumber = SOCIAL_LINKS.whatsappNumber || '917093859526'; 
     const url = `https://wa.me/${targetNumber}?text=${encoded}`;
     window.open(url, '_blank');
   };
@@ -145,7 +152,7 @@ export default function CartSidebar() {
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
             aria-label="Close cart"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -256,7 +263,14 @@ export default function CartSidebar() {
               id="sidebar-review-cart-btn"
               className="w-full py-3 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-black text-xs sm:text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
             >
-              <span>{isAuthenticated ? '✓ Review & Submit Order Request →' : 'Review Cart & Checkout →'}</span>
+              {isAuthenticated ? (
+                <>
+                  <Check className="w-4 h-4 text-white shrink-0" />
+                  <span>Review &amp; Submit Order Request →</span>
+                </>
+              ) : (
+                <span>Review Cart &amp; Checkout →</span>
+              )}
             </button>
 
             {!isAuthenticated && (

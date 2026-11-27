@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabase } from '../../../utils/supabase';
+import { supabase, isSupabaseConfigured } from '../../../utils/supabase';
 import { getBanners, addBanner, deleteBanner } from '../../../services/bannerService';
 import { verifyAdminRequest } from '../../../utils/adminAuth';
 
@@ -7,18 +7,13 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const isSupabaseConfigured =
-      process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.NEXT_PUBLIC_SUPABASE_URL !== 'your_supabase_url_here' &&
-      !process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder');
-
     if (isSupabaseConfigured) {
       const { data, error } = await supabase
         .from('banners')
         .select('*')
         .order('created_at', { ascending: true });
 
-      if (!error && data && data.length > 0) {
+      if (!error && data) {
         return NextResponse.json({ banners: data });
       }
     }

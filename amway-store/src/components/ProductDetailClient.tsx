@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -19,6 +19,10 @@ import {
   Check,
   ZoomIn,
   Share2,
+  Copy,
+  X,
+  Send,
+  ExternalLink,
 } from 'lucide-react';
 import { CatalogProduct } from '../services/catalogService';
 import { useCartStore } from '../store/useCartStore';
@@ -27,6 +31,7 @@ import { getNavigationOrigin, NavigationOrigin } from '../utils/sessionManager';
 
 interface ProductDetailClientProps {
   product: CatalogProduct;
+  initialRequestedSku?: string;
 }
 
 interface StockState {
@@ -37,7 +42,22 @@ interface StockState {
   label: string;
 }
 
-export default function ProductDetailClient({ product }: ProductDetailClientProps) {
+function cleanNetContent(weight?: string): string {
+  if (!weight) return '';
+  return weight.replace(/\s*\([0-9a-zA-Z_-]+(?:ID|SKU)?\)\s*/gi, '').trim();
+}
+
+function cleanTruncatedText(text?: string, limit = 56): string {
+  if (!text) return '';
+  if (text.length <= limit) return text;
+  const sliced = text.slice(0, limit);
+  const lastSpace = sliced.lastIndexOf(' ');
+  let result = (lastSpace > 20 ? sliced.slice(0, lastSpace) : sliced).trim();
+  result = result.replace(/[,.;\-–—]+$/, '');
+  return result;
+}
+
+export default function ProductDetailClient({ product, initialRequestedSku }: ProductDetailClientProps) {
   const router = useRouter();
   const addItem = useCartStore((state) => state.addItem);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
@@ -45,7 +65,15 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
   const [activeTab, setActiveTab] = useState<'overview' | 'features' | 'usage' | 'ingredients' | 'specs' | 'faqs'>('overview');
   const [openMobileAccordion, setOpenMobileAccordion] = useState<string | null>('overview');
   const [addedToast, setAddedToast] = useState(false);
+  const [activeSocialPlatform, setActiveSocialPlatform] = useState<'instagram' | 'youtube' | 'linkedin' | null>(null);
   const [navOrigin, setNavOrigin] = useState<NavigationOrigin | null>(null);
+  const [currentOrigin, setCurrentOrigin] = useState<string>('');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setCurrentOrigin(window.location.origin);
+    }
+  }, []);
 
   useEffect(() => {
     const origin = getNavigationOrigin();
@@ -70,10 +98,42 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
   const initialVariantIdx = Math.max(
     0,
-    variants.findIndex((v) => v.sku.toLowerCase() === (product.sku || '').toLowerCase())
+    variants.findIndex(
+      (v) =>
+        v.sku.toLowerCase() === (initialRequestedSku || product.sku || '').toLowerCase() ||
+        (v.id && v.id.toLowerCase() === (initialRequestedSku || product.sku || '').toLowerCase())
+    )
   );
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(initialVariantIdx >= 0 ? initialVariantIdx : 0);
   const currentVariant = variants[selectedVariantIdx] || variants[0];
+
+  // Dynamic Multi-Angle Packaging Images for the Currently Selected Variant
+  const imagesList: string[] = useMemo(() => {
+    if (currentVariant.images && currentVariant.images.length > 0) {
+      return currentVariant.images;
+    }
+    if (currentVariant.image) {
+      return [currentVariant.image];
+    }
+    if (product.images && product.images.length > 0) {
+      return product.images;
+    }
+    return [product.image];
+  }, [currentVariant, product.images, product.image]);
+
+  const currentImage = imagesList[selectedImageIdx] || imagesList[0] || product.image;
+
+  // Active Details for currently selected variant (falls back to product official details)
+  const activeDetailsHtml = currentVariant.detailsHtml || product.officialDetails?.detailsHtml || '';
+  const activeFeaturesHtml = currentVariant.featuresHtml || product.officialDetails?.featuresHtml || '';
+  const activeBenefitsHtml = currentVariant.benefitsHtml || product.officialDetails?.benefitsHtml || '';
+  const activeHowToUseHtml = currentVariant.howToUseHtml || product.officialDetails?.howToUseHtml || '';
+  const activeIngredientsData = currentVariant.ingredientsData || product.officialDetails?.ingredientsData;
+  const activeFaqs = (currentVariant.faqs && currentVariant.faqs.length > 0)
+    ? currentVariant.faqs
+    : (product.officialDetails?.faqs || []);
+  const activeClassifications = product.officialDetails?.classifications || [];
+  const activeManufacturingDetails = product.officialDetails?.manufacturingDetails || '';
 
   const toggleMobileAccordion = (key: string) => {
     setOpenMobileAccordion((prev) => (prev === key ? null : key));
@@ -88,6 +148,9 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
     label: 'Checking stock...',
   });
 
+  // Mobile / Tablet Portrait Description Read More State
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+
   // Desktop Tabs horizontal scroll indicator and arrows
   const tabsContainerRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -98,10 +161,21 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
   const [canScrollVariantsLeft, setCanScrollVariantsLeft] = useState(false);
   const [canScrollVariantsRight, setCanScrollVariantsRight] = useState(false);
 
-  // Thumbnails scroll
+  // Thumbnails scroll (Mobile & Desktop)
   const thumbContainerRef = useRef<HTMLDivElement>(null);
+  const desktopThumbContainerRef = useRef<HTMLDivElement>(null);
   const [canScrollThumbsLeft, setCanScrollThumbsLeft] = useState(false);
   const [canScrollThumbsRight, setCanScrollThumbsRight] = useState(false);
+  const [canScrollDesktopThumbsLeft, setCanScrollDesktopThumbsLeft] = useState(false);
+  const [canScrollDesktopThumbsRight, setCanScrollDesktopThumbsRight] = useState(false);
+
+  const mobileThumbItemRefs = useRef<{ [key: number]: HTMLButtonElement | null }>({});
+  const desktopThumbItemRefs = useRef<{ [key: number]: HTMLButtonElement | null }>({});
+
+  // Touch Swipe Gesture on Main Image Stage
+  const touchStartXRef = useRef<number>(0);
+  const touchStartYRef = useRef<number>(0);
+  const isSwipingRef = useRef<boolean>(false);
 
   const checkTabScroll = () => {
     if (tabsContainerRef.current) {
@@ -145,25 +219,137 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
   const handleScrollThumbs = (direction: 'left' | 'right') => {
     if (thumbContainerRef.current) {
-      const offset = direction === 'left' ? -120 : 120;
+      const offset = direction === 'left' ? -130 : 130;
       thumbContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
       setTimeout(checkThumbScroll, 300);
     }
   };
 
+  const checkDesktopThumbScroll = () => {
+    if (desktopThumbContainerRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = desktopThumbContainerRef.current;
+      setCanScrollDesktopThumbsLeft(scrollLeft > 6);
+      setCanScrollDesktopThumbsRight(scrollLeft < scrollWidth - clientWidth - 6);
+    }
+  };
+
+  const handleScrollDesktopThumbs = (direction: 'left' | 'right') => {
+    if (desktopThumbContainerRef.current) {
+      const offset = direction === 'left' ? -140 : 140;
+      desktopThumbContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+      setTimeout(checkDesktopThumbScroll, 300);
+    }
+  };
+
+  const handlePrevImage = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setSelectedImageIdx((prev) => (prev > 0 ? prev - 1 : imagesList.length - 1));
+  };
+
+  const handleNextImage = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setSelectedImageIdx((prev) => (prev < imagesList.length - 1 ? prev + 1 : 0));
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      touchStartXRef.current = e.touches[0].clientX;
+      touchStartYRef.current = e.touches[0].clientY;
+      isSwipingRef.current = false;
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      const currentX = e.touches[0].clientX;
+      const currentY = e.touches[0].clientY;
+      const diffX = currentX - touchStartXRef.current;
+      const diffY = currentY - touchStartYRef.current;
+      if (Math.abs(diffX) > 10 && Math.abs(diffX) > Math.abs(diffY)) {
+        isSwipingRef.current = true;
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (imagesList.length <= 1) return;
+    const touchEndX = e.changedTouches[0].clientX;
+    const touchEndY = e.changedTouches[0].clientY;
+    const diffX = touchEndX - touchStartXRef.current;
+    const diffY = touchEndY - touchStartYRef.current;
+
+    // Minimum swipe threshold 30px with horizontal dominance
+    if (Math.abs(diffX) > 30 && Math.abs(diffX) > Math.abs(diffY)) {
+      isSwipingRef.current = true;
+      if (diffX < 0) {
+        // Swiped Left -> Next image
+        handleNextImage();
+      } else {
+        // Swiped Right -> Previous image
+        handlePrevImage();
+      }
+    }
+  };
+
+  const handleImageStageClick = (e: React.MouseEvent) => {
+    if (isSwipingRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      isSwipingRef.current = false;
+      return;
+    }
+    router.push(`/product/${product.id}/gallery?img=${selectedImageIdx}`);
+  };
+
+  // Auto-center active thumbnail on selectedImageIdx change
+  useEffect(() => {
+    // Mobile thumbnail strip auto-center
+    const mobileThumb = mobileThumbItemRefs.current[selectedImageIdx];
+    const mobileContainer = thumbContainerRef.current;
+    if (mobileThumb && mobileContainer) {
+      if (selectedImageIdx === 0) {
+        mobileContainer.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        mobileThumb.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+      setTimeout(checkThumbScroll, 200);
+    }
+
+    // Desktop thumbnail strip auto-center
+    const desktopThumb = desktopThumbItemRefs.current[selectedImageIdx];
+    const desktopContainer = desktopThumbContainerRef.current;
+    if (desktopThumb && desktopContainer) {
+      if (selectedImageIdx === 0) {
+        desktopContainer.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        desktopThumb.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+      setTimeout(checkDesktopThumbScroll, 200);
+    }
+  }, [selectedImageIdx]);
+
   useEffect(() => {
     checkTabScroll();
     checkVariantScroll();
     checkThumbScroll();
+    checkDesktopThumbScroll();
     window.addEventListener('resize', checkTabScroll);
     window.addEventListener('resize', checkVariantScroll);
     window.addEventListener('resize', checkThumbScroll);
+    window.addEventListener('resize', checkDesktopThumbScroll);
     return () => {
       window.removeEventListener('resize', checkTabScroll);
       window.removeEventListener('resize', checkVariantScroll);
       window.removeEventListener('resize', checkThumbScroll);
+      window.removeEventListener('resize', checkDesktopThumbScroll);
     };
-  }, [variants.length]);
+  }, [variants.length, imagesList.length]);
 
   // Live stock fetch on product or variant selection
   useEffect(() => {
@@ -209,12 +395,6 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
     };
   }, [currentVariant.sku, product.sku, product.id]);
 
-  const imagesList = product.images && product.images.length > 0 
-    ? product.images 
-    : [product.image];
-
-  const currentImage = imagesList[selectedImageIdx] || product.image;
-
   const handleAddToCart = () => {
     addItem({
       id: product.id,
@@ -231,6 +411,45 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
   };
 
   const [shareToast, setShareToast] = useState(false);
+  const [shareToastMessage, setShareToastMessage] = useState('Product link copied to clipboard!');
+  const [mobileShareModalOpen, setMobileShareModalOpen] = useState(false);
+
+  // Reliable clipboard copy helper supporting secure HTTPS and insecure HTTP (localrun over LAN IP)
+  const copyToClipboard = async (text: string): Promise<boolean> => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall back to execCommand
+      }
+    }
+
+    try {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-9999px';
+      textArea.style.top = '-9999px';
+      textArea.setAttribute('readonly', '');
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      const success = document.execCommand('copy');
+      document.body.removeChild(textArea);
+      return success;
+    } catch {
+      return false;
+    }
+  };
+
+  const isMobileOrTabletDevice = (): boolean => {
+    if (typeof window === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isTouch = 'ontouchstart' in window || (Boolean(navigator.maxTouchPoints) && navigator.maxTouchPoints > 0);
+    const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|mobile|Tablet|tablet/i.test(ua);
+    return Boolean(isMobileUA || (isTouch && window.innerWidth < 1024));
+  };
 
   const handleBackNavigation = () => {
     if (navOrigin?.path) {
@@ -246,32 +465,69 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
   };
 
   const handleShareProduct = async () => {
-    const url = typeof window !== 'undefined' ? window.location.href : `https://nsquarestore.com/product/${product.id}`;
-    const shareData = {
-      title: product.name,
-      text: `${product.name} - Direct Selling Price: ₹${currentVariant.price}`,
-      url: url,
-    };
+    const siteOrigin = typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : (process.env.NEXT_PUBLIC_SITE_URL || 'https://nsquarestore.com');
+    const url = `${siteOrigin}/product/${product.id}`;
+    const shareText = `${product.name} - Direct Selling Price: ₹${currentVariant.price} | Authentic Amway Partner Store`;
 
-    if (typeof navigator !== 'undefined' && navigator.share) {
+    // 1. Desktop: Always copy product URL to clipboard and show popup
+    if (!isMobileOrTabletDevice()) {
+      await copyToClipboard(url);
+      setShareToastMessage('Product link copied to clipboard!');
+      setShareToast(true);
+      setTimeout(() => setShareToast(false), 2500);
+      return;
+    }
+
+    // 2. Mobile or Tablet: Open sharable application list via Web Share API
+    // Attempt to prepare primary image file attachment if browser supports file sharing
+    const primaryImgUrl = product.image || product.images?.[0];
+    let shareFiles: File[] | undefined;
+
+    if (primaryImgUrl && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function') {
       try {
-        await navigator.share(shareData);
-        return;
-      } catch (err) {
-        // User cancelled share
+        const response = await fetch(primaryImgUrl, { mode: 'cors' });
+        if (response.ok) {
+          const blob = await response.blob();
+          const ext = blob.type.includes('png') ? 'png' : 'jpg';
+          const file = new File([blob], `${product.sku || 'product'}-primary.${ext}`, {
+            type: blob.type || 'image/jpeg',
+          });
+          if (navigator.canShare({ files: [file] })) {
+            shareFiles = [file];
+          }
+        }
+      } catch {
+        // Proceed without file attachment
       }
     }
 
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(url);
-        setShareToast(true);
-        setTimeout(() => setShareToast(false), 2500);
+    // Check if Web Share API is available (Secure Context / HTTPS)
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const sharePayload: ShareData = {
+          title: product.name,
+          text: shareText,
+          url: url,
+        };
+        if (shareFiles && shareFiles.length > 0) {
+          sharePayload.files = shareFiles;
+        }
+        await navigator.share(sharePayload);
+        return;
+      } catch (err: any) {
+        if (err.name === 'AbortError') return; // User simply closed the share sheet
       }
-    } catch (e) {
-      const waUrl = `https://wa.me/?text=${encodeURIComponent(`${product.name}\n${url}`)}`;
-      window.open(waUrl, '_blank');
     }
+
+    // 3. Fallback for Mobile / Tablet in localrun HTTP (where navigator.share is disabled by browser security)
+    // Copy URL to clipboard + show toast + open quick share sheet modal
+    await copyToClipboard(url);
+    setShareToastMessage('Product link copied to clipboard!');
+    setShareToast(true);
+    setTimeout(() => setShareToast(false), 2500);
+    setMobileShareModalOpen(true);
   };
 
   const discountPercent = currentVariant.mrp > currentVariant.price
@@ -280,35 +536,9 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
   const displayCategory = product.category || 'Wellness & Health';
 
-  // Shared Component: Product Title, Badges & USP
+  // Shared Component: Product Title & USP (Desktop View - Clean without redundant tags above title)
   const TitleSection = (
     <div className="space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <span className="text-xs font-bold text-teal-900 uppercase tracking-wider bg-teal-50 border border-teal-200/80 px-2.5 py-0.5 rounded-lg">
-            {product.parentCategory && product.parentCategory.toLowerCase() !== displayCategory.toLowerCase()
-              ? `${product.parentCategory} • ${displayCategory}`
-              : displayCategory}
-          </span>
-          <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
-            SKU: {currentVariant.sku || product.sku || product.id}
-          </span>
-          <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-lg">
-            Net Content: {currentVariant.weight || product.weight}
-          </span>
-        </div>
-
-        {/* Quick Share Action */}
-        <button
-          onClick={handleShareProduct}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-teal-900 bg-white hover:bg-teal-50 px-3 py-1 rounded-xl border border-slate-200 hover:border-teal-300 shadow-2xs transition-colors cursor-pointer shrink-0"
-          title="Share product via WhatsApp / Social"
-        >
-          <Share2 className="w-3.5 h-3.5 text-teal-700" />
-          <span>Share</span>
-        </button>
-      </div>
-
       <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-slate-950 leading-tight">
         {product.name}
       </h1>
@@ -377,7 +607,10 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                   <button
                     key={v.sku || idx}
                     type="button"
-                    onClick={() => setSelectedVariantIdx(idx)}
+                    onClick={() => {
+                      setSelectedVariantIdx(idx);
+                      setSelectedImageIdx(0);
+                    }}
                     className={`relative text-left p-2.5 sm:p-3 rounded-2xl border-2 transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-[150px] max-w-[210px] flex flex-col justify-between shrink-0 ${
                       isSelected
                         ? 'border-teal-700 bg-gradient-to-br from-teal-50/90 via-emerald-50/40 to-white shadow-md ring-2 ring-teal-600/20'
@@ -385,18 +618,18 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                     }`}
                   >
                     {isBestValue && (
-                      <span className="absolute -top-2.5 right-2 bg-amber-400 text-slate-950 font-black text-[9px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs z-10 whitespace-nowrap ring-1 ring-white">
+                      <span className="absolute -top-2.5 right-2 bg-amber-400 text-slate-950 font-black text-[10px] sm:text-xs px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs z-10 whitespace-nowrap ring-1 ring-white">
                         Best Value
                       </span>
                     )}
 
                     <div className="flex items-center justify-between gap-1 mb-1">
                       <span className="font-extrabold text-xs sm:text-sm text-slate-900 truncate">
-                        {v.weight}
+                        {cleanNetContent(v.weight) || v.weight}
                       </span>
                       {isSelected ? (
-                        <span className="w-4 h-4 rounded-full bg-teal-700 text-white flex items-center justify-center text-[10px] font-bold shrink-0">
-                          ✓
+                        <span className="w-4 h-4 rounded-full bg-teal-700 text-white flex items-center justify-center shrink-0">
+                          <Check className="w-2.5 h-2.5" />
                         </span>
                       ) : (
                         <span className="w-4 h-4 rounded-full border border-slate-300 bg-slate-50 shrink-0" />
@@ -416,15 +649,15 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                       </div>
 
                       {v.savings > 0 && (
-                        <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                        <div className="text-[10px] sm:text-xs font-bold text-emerald-700 flex items-center gap-1">
                           <span>Save ₹{v.savings.toLocaleString('en-IN')}</span>
-                          <span className="bg-emerald-100/80 text-emerald-900 text-[9px] font-black px-1 rounded">
+                          <span className="bg-emerald-100/80 text-emerald-900 text-[10px] font-black px-1.5 py-0.5 rounded">
                             {v.discountPercent}% OFF
                           </span>
                         </div>
                       )}
 
-                      <div className="text-[9px] font-mono text-slate-400 truncate">
+                      <div className="text-[10px] sm:text-xs font-mono text-slate-400 truncate">
                         {v.sku}
                       </div>
                     </div>
@@ -434,9 +667,9 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             </div>
 
             {canScrollVariantsRight && (
-              <div className="sm:hidden flex items-center justify-end px-1 pt-0.5 text-[9px] text-teal-800 font-bold gap-1 animate-pulse">
+              <div className="sm:hidden flex items-center justify-end px-1 pt-0.5 text-[10px] text-teal-800 font-bold gap-1 animate-pulse">
                 <span>More pack sizes</span>
-                <span>➔</span>
+                <ArrowRight className="w-3 h-3" />
               </div>
             )}
           </div>
@@ -447,15 +680,15 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
       <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-teal-50/70 via-emerald-50/40 to-slate-50 border border-teal-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
           <div className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">
-            Direct Selling Price ({currentVariant.weight})
+            Direct Selling Price ({cleanNetContent(currentVariant.weight) || currentVariant.weight})
           </div>
           <div className="flex items-baseline gap-2 sm:gap-3 mt-1">
             <span className="text-2xl sm:text-3xl font-black text-teal-950">
-              ₹{currentVariant.price.toLocaleString('en-IN')}
+              ₹{Math.round(currentVariant.price).toLocaleString('en-IN')}
             </span>
             {currentVariant.mrp > currentVariant.price && (
               <span className="text-xs sm:text-sm text-slate-400 line-through font-medium">
-                MRP ₹{currentVariant.mrp.toLocaleString('en-IN')}
+                MRP ₹{Math.round(currentVariant.mrp).toLocaleString('en-IN')}
               </span>
             )}
           </div>
@@ -464,7 +697,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
         {currentVariant.savings > 0 && (
           <div className="flex flex-col items-start sm:items-end">
             <span className="px-2.5 sm:px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-black text-[11px] sm:text-xs shadow-2xs whitespace-nowrap">
-              Direct Selling Discount: Save ₹{currentVariant.savings.toLocaleString('en-IN')} ({currentVariant.discountPercent}% OFF)
+              Direct Selling Discount: Save ₹{Math.round(currentVariant.savings).toLocaleString('en-IN')} ({currentVariant.discountPercent}% OFF)
             </span>
             <span className="text-[10px] text-slate-500 mt-1">
               Direct door-to-door delivery
@@ -539,76 +772,124 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
     </div>
   );
 
-  // Shared Component: Assurance & WhatsApp Consultation Card
-  const AssuranceAndContactSection = (
-    <div className="space-y-3.5">
-      {/* Genuine Amway Fulfillment Assurance Card */}
-      <div className="bg-gradient-to-r from-teal-900 via-slate-900 to-emerald-950 text-white rounded-2xl p-4 flex items-center gap-3.5 shadow-xs border border-teal-800/40">
-        <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center text-teal-300 shrink-0">
-          <ShieldCheck className="w-6 h-6" />
-        </div>
-        <div className="text-xs">
-          <div className="font-bold text-teal-200">100% Genuine Amway Product</div>
-          <div className="text-slate-300 text-[11px] mt-0.5 leading-relaxed">
-            Authentic factory-sealed product dispatched directly from Amway India regional distribution hubs.
-          </div>
+  // Shared Component: Genuine Amway Fulfillment Assurance Card
+  const GenuinityCard = (
+    <div className="bg-gradient-to-r from-teal-900 via-slate-900 to-emerald-950 text-white rounded-2xl p-4 flex items-center gap-3.5 shadow-xs border border-teal-800/40">
+      <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center text-teal-300 shrink-0">
+        <ShieldCheck className="w-6 h-6" />
+      </div>
+      <div className="text-xs">
+        <div className="font-bold text-teal-200">100% Genuine Amway Product</div>
+        <div className="text-slate-300 text-[11px] mt-0.5 leading-relaxed">
+          Authentic factory-sealed product dispatched directly from Amway India regional distribution hubs.
         </div>
       </div>
+    </div>
+  );
 
-      {/* Product Consultation & Social Clarification Card */}
-      <div className="bg-slate-50/90 rounded-2xl p-3.5 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div>
-          <p className="font-extrabold text-slate-900">Need clarification about this product?</p>
-          <p className="text-[11px] text-slate-500">Connect with an Amway wellness specialist for dosage, routine advice, or order inquiries.</p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <a
-            href={getWhatsAppContactUrl(`Hi N-Square Official, I would like guidance on ${product.name} (${currentVariant.weight}):`)}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition-all"
+  // Shared Component: Need Clarification & Social Consultation Card
+  const instagramPosts = product.socialPosts?.instagram || [];
+  const youtubePosts = product.socialPosts?.youtube || [];
+  const linkedinPosts = product.socialPosts?.linkedin || [];
+
+  const hasInstagram = instagramPosts.length > 0;
+  const hasYouTube = youtubePosts.length > 0;
+  const hasLinkedIn = linkedinPosts.length > 0;
+
+  const handleWhatsAppConsultation = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    const liveOrigin = typeof window !== 'undefined' && window.location.origin 
+      ? window.location.origin 
+      : (currentOrigin || process.env.NEXT_PUBLIC_SITE_URL || 'https://nsquarestore.com');
+    const liveProductUrl = `${liveOrigin}/product/${product.id}`;
+    const intelligentMessage = `*Product Enquiry • N-Square Store*\n\nHello N-Square Consultant,\nI would like consultation regarding:\n\n*Product:* ${product.name}\n*SKU:* ${currentVariant.sku || product.sku || product.id}\n*Pack / Content:* ${cleanNetContent(currentVariant.weight) || currentVariant.weight || product.weight}\n*Price:* ₹${currentVariant.price} (MRP: ₹${currentVariant.mrp})\n\n*Direct Store Link:*\n${liveProductUrl}\n\n*Query:* I would like advice on dosage, routine, and clinical benefits for this product.`;
+    const targetUrl = getWhatsAppContactUrl(intelligentMessage);
+    if (typeof window !== 'undefined') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const liveSiteOrigin = currentOrigin || (typeof window !== 'undefined' ? window.location.origin : '') || (process.env.NEXT_PUBLIC_SITE_URL || 'https://nsquarestore.com');
+  const productUrl = `${liveSiteOrigin}/product/${product.id}`;
+  const intelligentWhatsAppMessage = `*Product Enquiry • N-Square Store*\n\nHello N-Square Consultant,\nI would like consultation regarding:\n\n*Product:* ${product.name}\n*SKU:* ${currentVariant.sku || product.sku || product.id}\n*Pack / Content:* ${cleanNetContent(currentVariant.weight) || currentVariant.weight || product.weight}\n*Price:* ₹${currentVariant.price} (MRP: ₹${currentVariant.mrp})\n\n*Direct Store Link:*\n${productUrl}\n\n*Query:* I would like advice on dosage, routine, and clinical benefits for this product.`;
+  const whatsAppContactUrl = getWhatsAppContactUrl(intelligentWhatsAppMessage);
+
+  const NeedClarificationCard = (
+    <div className="bg-slate-50/90 rounded-2xl p-4 sm:p-5 border border-slate-200/90 flex flex-col gap-3 text-xs shadow-2xs w-full">
+      <div className="space-y-1">
+        <h4 className="font-extrabold text-slate-900 text-sm">Need clarification about this product?</h4>
+        <p className="text-xs text-slate-600 leading-relaxed">
+          Connect with an Amway wellness specialist for dosage, routine advice, or explore our curated product research.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pt-1 w-full">
+        {/* WhatsApp Button (ALWAYS Visible / Default) */}
+        <a
+          href={whatsAppContactUrl}
+          onClick={handleWhatsAppConsultation}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition-all flex-1 min-w-[130px] cursor-pointer"
+        >
+          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+          <span>WhatsApp Specialist</span>
+        </a>
+
+        {/* YouTube Button (Visible only if links configured for this product) */}
+        {hasYouTube && (
+          <button
+            type="button"
+            onClick={() => setActiveSocialPlatform('youtube')}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-bold text-xs shadow-2xs transition-all cursor-pointer flex-1 min-w-[120px]"
+            title={`Watch YouTube videos for ${product.name}`}
           >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
-          </a>
-          <a
-            href={SOCIAL_LINKS.youtubeUrl || 'https://www.youtube.com/@N_Square_Official'}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-bold text-xs shadow-2xs transition-all"
-            title="Watch on YouTube"
-          >
-            <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 24 24">
               <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
             </svg>
-            <span>YouTube</span>
-          </a>
-          <a
-            href={SOCIAL_LINKS.instagramUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 hover:opacity-95 text-white font-bold text-xs shadow-2xs"
+            <span>YouTube ({youtubePosts.length})</span>
+          </button>
+        )}
+
+        {/* Instagram Button (Visible only if links configured for this product) */}
+        {hasInstagram && (
+          <button
+            type="button"
+            onClick={() => setActiveSocialPlatform('instagram')}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 hover:opacity-95 text-white font-bold text-xs shadow-2xs cursor-pointer flex-1 min-w-[120px]"
+            title={`View Instagram reels and posts for ${product.name}`}
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
               <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
               <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
             </svg>
-            <span>Instagram</span>
-          </a>
-          <a
-            href={SOCIAL_LINKS.linkedinUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0077b5] hover:bg-[#006097] text-white font-bold text-xs shadow-2xs"
+            <span>Instagram ({instagramPosts.length})</span>
+          </button>
+        )}
+
+        {/* LinkedIn Button (Visible only if links configured for this product) */}
+        {hasLinkedIn && (
+          <button
+            type="button"
+            onClick={() => setActiveSocialPlatform('linkedin')}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0077b5] hover:bg-[#006097] text-white font-bold text-xs shadow-2xs cursor-pointer flex-1 min-w-[120px]"
+            title={`Read LinkedIn articles and case studies for ${product.name}`}
           >
-            <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 24 24">
               <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9v8.37H9.2V10.9H6.46M7.83 6.45a1.6 1.6 0 1 0 1.6 1.6 1.6 1.6 0 0 0-1.6-1.6Z"/>
             </svg>
-            <span>LinkedIn</span>
-          </a>
-        </div>
+            <span>LinkedIn ({linkedinPosts.length})</span>
+          </button>
+        )}
       </div>
+    </div>
+  );
+
+  // Shared Component: Assurance & WhatsApp Consultation Card (Desktop wrapper)
+  const AssuranceAndContactSection = (
+    <div className="space-y-3.5">
+      {GenuinityCard}
+      {NeedClarificationCard}
     </div>
   );
 
@@ -660,117 +941,431 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
       {shareToast && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 animate-bounce">
           <Check className="w-4 h-4 text-emerald-400" />
-          <span>Product link copied to clipboard!</span>
+          <span>{shareToastMessage}</span>
         </div>
       )}
 
-      {/* 2. MOBILE & TABLET LAYOUT (< lg screens)
-          Exact requested order:
-          1. Images
-          2. Title
-          3. Variants & Pricing
-          4. Checkout
-          5. Other Details (Assurance, WhatsApp, Detailed Accordions)
-      */}
-      <div className="lg:hidden space-y-5">
-        {/* Step 1: Product Images & Packaging Stage */}
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm flex flex-col items-center justify-center overflow-hidden">
-          {/* Live Stock Badge */}
-          <div className="w-full flex items-center justify-between mb-3">
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                stock.status === 'OUT_OF_STOCK'
-                  ? 'bg-rose-50 text-rose-800 border border-rose-200'
-                  : stock.status === 'LOW_STOCK'
-                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  stock.loading
-                    ? 'bg-slate-400 animate-ping'
-                    : stock.status === 'OUT_OF_STOCK'
-                    ? 'bg-rose-500'
-                    : stock.status === 'LOW_STOCK'
-                    ? 'bg-amber-500'
-                    : 'bg-emerald-500'
-                }`}
-              />
-              <span>{stock.label}</span>
-            </span>
-          </div>
-
-          {/* Main Image Stage (Clickable -> Dedicated Gallery & Zoom Page) */}
-          <Link
-            href={`/product/${product.id}/gallery?img=${selectedImageIdx}`}
-            className="relative w-full h-64 sm:h-80 flex items-center justify-center p-2 group cursor-zoom-in"
-            title="Click to open packaging images in full-screen & zoom"
-          >
-            <img
-              src={currentImage}
-              alt={product.name}
-              className="max-h-full max-w-full object-contain filter drop-shadow-md transition-all duration-300 group-hover:scale-105"
-              onError={(e: any) => {
-                e.target.src = 'https://placehold.co/400x400/F0FDFA/0F766E?text=Amway';
-              }}
-            />
-            {/* Zoom Badge Indicator */}
-            <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1.5 transition-all shadow-xs group-hover:bg-teal-900">
-              <ZoomIn className="w-3.5 h-3.5" />
-              <span>Tap to Zoom</span>
-            </div>
-          </Link>
-
-          {/* Packaging Multi-Angle Switcher (Zero Clipping) */}
-          {imagesList.length > 1 && (
-            <div className="w-full mt-3 pt-3 border-t border-slate-100 relative">
-              <div
-                ref={thumbContainerRef}
-                onScroll={checkThumbScroll}
-                className="flex items-center gap-2.5 overflow-x-auto touch-scroll py-2 px-2 no-scrollbar justify-center w-full"
+      {/* Mobile / Localrun Share Options Sheet */}
+      {mobileShareModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Share2 className="w-4 h-4 text-teal-800" />
+                <h3 className="font-extrabold text-sm text-slate-900">Share Product</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileShareModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                title="Close"
               >
-                {imagesList.map((img, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setSelectedImageIdx(idx)}
-                    className={`w-12 h-12 shrink-0 rounded-xl border p-1 transition-all bg-white cursor-pointer ${
-                      selectedImageIdx === idx
-                        ? 'border-teal-700 ring-2 ring-teal-500/50 shadow-xs ring-offset-1'
-                        : 'border-slate-200 opacity-60 hover:opacity-100'
-                    }`}
-                    title={`View packaging image ${idx + 1}`}
-                  >
-                    <img src={img} alt="Thumbnail" className="w-full h-full object-contain" />
-                  </button>
-                ))}
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Product Snapshot */}
+            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              {product.image && (
+                <img
+                  src={product.image}
+                  alt={product.name}
+                  className="w-12 h-12 object-contain rounded-lg bg-white p-1 border border-slate-200 shrink-0"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <h4 className="text-xs font-bold text-slate-900 truncate">{product.name}</h4>
+                <span className="text-[11px] font-black text-teal-800 font-mono">
+                  Direct Price: ₹{currentVariant.price}
+                </span>
               </div>
             </div>
-          )}
+
+            {/* Direct App Share Buttons */}
+            <div className="space-y-2">
+              <a
+                href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                  `*${product.name}*\nDirect Selling Price: ₹${currentVariant.price}\nAuthentic Amway formulation with verified factory dispatch.\n${productUrl}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileShareModalOpen(false)}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Share via WhatsApp</span>
+              </a>
+
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent(productUrl)}&text=${encodeURIComponent(`${product.name} - Direct Selling Price: ₹${currentVariant.price}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileShareModalOpen(false)}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>Share via Telegram</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await copyToClipboard(productUrl);
+                  setShareToastMessage('Product link copied to clipboard!');
+                  setShareToast(true);
+                  setTimeout(() => setShareToast(false), 2500);
+                  setMobileShareModalOpen(false);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-200 transition-all cursor-pointer"
+              >
+                <Copy className="w-4 h-4 text-slate-600" />
+                <span>Copy Product Link</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Social Media Product Posts Modal (Clickable Cards for YouTube, Instagram, LinkedIn) */}
+      {activeSocialPlatform && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn"
+          onClick={() => setActiveSocialPlatform(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                {activeSocialPlatform === 'youtube' && (
+                  <div className="w-8 h-8 rounded-xl bg-[#cc0000] text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                    </svg>
+                  </div>
+                )}
+                {activeSocialPlatform === 'instagram' && (
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
+                      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
+                    </svg>
+                  </div>
+                )}
+                {activeSocialPlatform === 'linkedin' && (
+                  <div className="w-8 h-8 rounded-xl bg-[#0077b5] text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                      <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9v8.37H9.2V10.9H6.46M7.83 6.45a1.6 1.6 0 1 0 1.6 1.6 1.6 1.6 0 0 0-1.6-1.6Z"/>
+                    </svg>
+                  </div>
+                )}
+                <div>
+                  <h3 className="font-extrabold text-sm text-slate-900 capitalize">
+                    {activeSocialPlatform === 'youtube' && 'YouTube Videos & Shorts'}
+                    {activeSocialPlatform === 'instagram' && 'Instagram Reels & Posts'}
+                    {activeSocialPlatform === 'linkedin' && 'LinkedIn Research Articles'}
+                  </h3>
+                  <span className="text-[11px] text-slate-500 line-clamp-1">
+                    Product: {product.name}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveSocialPlatform(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Explore factual information, clinical research, and detailed video demonstrations curated for this product:
+            </p>
+
+            {/* Clickable Cards List */}
+            <div className="space-y-2.5">
+              {(activeSocialPlatform === 'youtube'
+                ? youtubePosts
+                : activeSocialPlatform === 'instagram'
+                ? instagramPosts
+                : linkedinPosts
+              ).map((post, idx) => (
+                <a
+                  key={idx}
+                  href={post.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-3.5 rounded-2xl bg-slate-50 hover:bg-teal-50/70 border border-slate-200 hover:border-teal-300 transition-all flex items-center justify-between gap-3 group cursor-pointer shadow-2xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-bold text-xs sm:text-sm text-slate-900 group-hover:text-teal-950 flex items-center gap-1.5">
+                      <span className="line-clamp-2">{post.title || `${activeSocialPlatform.toUpperCase()} Post #${idx + 1}`}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono truncate">
+                      {post.url}
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-teal-800 text-white font-bold text-xs inline-flex items-center gap-1 shrink-0 group-hover:bg-teal-900 transition-colors shadow-2xs">
+                    <span>Open</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </span>
+                </a>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveSocialPlatform(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. MOBILE & TABLET PORTRAIT LAYOUT (< lg screens)
+          Unified Card joining:
+          1. Product Title & Short description with inline 2nd-line ...read more
+          2. Product Image & Packaging multi-angle switcher
+          3. Other details of product (Net Content, SKU)
+          4. Pricing & sizes
+          5. Add to cart / Checkout controls
+      */}
+      <div className="lg:hidden space-y-4 sm:space-y-5">
+        {/* Unified Product Card (Joining Title, Image, Details, Pricing, and Add to Cart) */}
+        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm max-w-full space-y-4">
+          {/* Section 1: Product Title & Expandable Short Description */}
+          <div className="space-y-1.5">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-950 leading-tight">
+              {product.name}
+            </h1>
+
+            {/* Short description with ...read more on 2nd line ending only */}
+            <div className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-0.5">
+              {isDescriptionExpanded ? (
+                <p>
+                  <span>{product.usp || 'Authentic formulation manufactured to the highest quality standards by Amway India.'}</span>{' '}
+                  <button
+                    type="button"
+                    onClick={() => setIsDescriptionExpanded(false)}
+                    className="text-xs font-bold text-teal-800 hover:text-teal-950 underline cursor-pointer inline-flex items-center gap-0.5 whitespace-nowrap align-baseline"
+                  >
+                    <span>Show less ▲</span>
+                  </button>
+                </p>
+              ) : (
+                <p>
+                  {product.usp && product.usp.length > 56 ? (
+                    <>
+                      <span>{cleanTruncatedText(product.usp, 56)}</span>
+                      {' '}
+                      <button
+                        type="button"
+                        onClick={() => setIsDescriptionExpanded(true)}
+                        className="text-xs font-bold text-teal-800 hover:text-teal-950 underline cursor-pointer inline-flex items-center gap-0.5 whitespace-nowrap align-baseline"
+                      >
+                        <span>...read more ▼</span>
+                      </button>
+                    </>
+                  ) : (
+                    <span>{product.usp || 'Authentic formulation manufactured to the highest quality standards by Amway India.'}</span>
+                  )}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Section 2: Product Image & Packaging Multi-Angle Switcher */}
+          <div className="flex flex-col items-center justify-center overflow-hidden pt-3 border-t border-slate-100">
+            {/* Live Stock Badge */}
+            <div className="w-full flex items-center justify-between mb-3">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                  stock.status === 'OUT_OF_STOCK'
+                    ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                    : stock.status === 'LOW_STOCK'
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    stock.loading
+                      ? 'bg-slate-400 animate-ping'
+                      : stock.status === 'OUT_OF_STOCK'
+                      ? 'bg-rose-500'
+                      : stock.status === 'LOW_STOCK'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                  }`}
+                />
+                <span>{stock.label}</span>
+              </span>
+              {/* Image Counter & Swipe Hint */}
+              {imagesList.length > 1 && (
+                <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full select-none">
+                  {selectedImageIdx + 1} / {imagesList.length} • Swipe to view
+                </span>
+              )}
+            </div>
+
+            {/* Main Image Stage (Swipable Directly + Floating Arrows + Click to Zoom) */}
+            <div
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+              onClick={handleImageStageClick}
+              className="relative w-full h-64 sm:h-80 flex items-center justify-center p-2 group cursor-zoom-in select-none touch-pan-y"
+              title="Swipe left/right to change image, or tap to zoom"
+            >
+              <img
+                src={currentImage}
+                alt={`${product.name} - View ${selectedImageIdx + 1}`}
+                className="max-h-full max-w-full object-contain filter drop-shadow-md transition-all duration-300 pointer-events-none select-none"
+                onError={(e: any) => {
+                  e.target.src = 'https://placehold.co/400x400/F0FDFA/0F766E?text=Amway';
+                }}
+              />
+
+              {/* Floating Left Arrow (Previous Image) */}
+              {imagesList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handlePrevImage}
+                  className="absolute left-1.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/95 hover:bg-white text-slate-800 shadow-md border border-slate-200/90 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                  aria-label="Previous packaging image"
+                  title="Previous image"
+                >
+                  <ChevronLeft className="w-4 h-4 text-slate-700" />
+                </button>
+              )}
+
+              {/* Floating Right Arrow (Next Image) */}
+              {imagesList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleNextImage}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/95 hover:bg-white text-slate-800 shadow-md border border-slate-200/90 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                  aria-label="Next packaging image"
+                  title="Next image"
+                >
+                  <ChevronRight className="w-4 h-4 text-slate-700" />
+                </button>
+              )}
+
+              {/* Zoom Badge Indicator */}
+              <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1.5 transition-all shadow-xs group-hover:bg-teal-900 pointer-events-none">
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>Tap to Zoom</span>
+              </div>
+            </div>
+
+            {/* Packaging Multi-Angle Switcher (Zero Truncation - Full Horizontal Scroll with Lateral Chevrons) */}
+            {imagesList.length > 1 && (
+              <div className="w-full mt-3 pt-3 border-t border-slate-100 relative">
+                {/* Floating Left Arrow for Thumbnails */}
+                {canScrollThumbsLeft && (
+                  <button
+                    type="button"
+                    onClick={() => handleScrollThumbs('left')}
+                    className="absolute -left-1 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white/95 backdrop-blur-xs text-slate-800 border border-slate-300 shadow-md flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-all"
+                    aria-label="Scroll thumbnails left"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Floating Right Arrow for Thumbnails */}
+                {canScrollThumbsRight && (
+                  <button
+                    type="button"
+                    onClick={() => handleScrollThumbs('right')}
+                    className="absolute -right-1 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white/95 backdrop-blur-xs text-slate-800 border border-slate-300 shadow-md flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-all"
+                    aria-label="Scroll thumbnails right"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <div
+                  ref={thumbContainerRef}
+                  onScroll={checkThumbScroll}
+                  className="relative flex items-center gap-2.5 overflow-x-auto touch-scroll py-2 px-3 pr-20 no-scrollbar scroll-smooth w-full justify-start"
+                >
+                  {imagesList.map((img: string, idx: number) => (
+                    <button
+                      key={idx}
+                      ref={(el) => {
+                        mobileThumbItemRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onClick={() => setSelectedImageIdx(idx)}
+                      className={`w-13 h-13 shrink-0 rounded-xl border p-1 transition-all bg-white cursor-pointer ${
+                        selectedImageIdx === idx
+                          ? 'border-2 border-teal-700 ring-2 ring-teal-500/40 shadow-sm ring-offset-1'
+                          : 'border-slate-200 opacity-70 hover:opacity-100'
+                      }`}
+                      title={`View packaging image ${idx + 1}`}
+                    >
+                      <img src={img} alt={`Thumbnail ${idx + 1}`} className="w-full h-full object-contain pointer-events-none" />
+                    </button>
+                  ))}
+                </div>
+
+                {/* Packaging Angles Counter & Gesture Hint */}
+                {imagesList.length > 4 && (
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-medium px-2 pt-1.5">
+                    <span className="font-semibold text-slate-600">{imagesList.length} Packaging Angles</span>
+                    <span className="text-teal-700 font-bold flex items-center gap-1">
+                      <span>Swipe strip or tap chevrons</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Section 3: Other Details of Product (Net Content without duplicate SKU, Product SKU) */}
+          <div className="pt-3 border-t border-slate-100">
+            <div className="grid grid-cols-2 gap-2 text-center text-xs">
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80">
+                <span className="text-[10px] text-slate-400 font-semibold block">Net Content</span>
+                <span className="font-extrabold text-slate-900">
+                  {cleanNetContent(currentVariant.weight || product.weight) || currentVariant.weight || product.weight}
+                </span>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80">
+                <span className="text-[10px] text-slate-400 font-semibold block">Product SKU</span>
+                <span className="font-mono font-bold text-slate-800">{currentVariant.sku || product.sku || product.id}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Pricing & Sizes */}
+          <div className="pt-3 border-t border-slate-100 max-w-full overflow-visible">
+            {VariantsAndPricingSection}
+          </div>
+
+          {/* Section 5: Add to Cart */}
+          <div className="pt-3 border-t border-slate-100 max-w-full overflow-visible">
+            {CheckoutSection}
+          </div>
         </div>
 
-        {/* Step 2: Product Title & Badges */}
-        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm max-w-full overflow-hidden">
-          {TitleSection}
-        </div>
-
-        {/* Step 3: Variants & Pricing Matrix */}
-        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm max-w-full overflow-visible">
-          {VariantsAndPricingSection}
-        </div>
-
-        {/* Step 4: Checkout Actions */}
-        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm max-w-full overflow-visible">
-          {CheckoutSection}
-        </div>
-
-        {/* Step 5: Other Details (Assurance & WhatsApp) */}
+        {/* Step 6: Need Clarification (WhatsApp Wellness Specialist) */}
         <div>
-          {AssuranceAndContactSection}
+          {NeedClarificationCard}
         </div>
 
-        {/* Step 6: Detailed Information Accordions for Mobile/Tablet */}
+        {/* Step 7: Detailed Information Accordions for Mobile/Tablet */}
         <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm space-y-3">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <FileText className="w-4 h-4 text-teal-800" />
@@ -793,28 +1388,28 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             </button>
             {openMobileAccordion === 'overview' && (
               <div className="p-3.5 border-t border-slate-100 space-y-3 text-xs leading-relaxed animate-fade-in">
-                {product.officialDetails?.detailsHtml ? (
+                {activeDetailsHtml ? (
                   <div
                     className="[&_p]:mb-2 [&_p:last-child]:mb-0 [&_strong]:font-bold [&_strong]:text-slate-900 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1 text-slate-700"
-                    dangerouslySetInnerHTML={{ __html: product.officialDetails.detailsHtml }}
+                    dangerouslySetInnerHTML={{ __html: activeDetailsHtml }}
                   />
                 ) : (
                   <p>{product.usp || 'Authentic formulation manufactured to the highest quality standards by Amway.'}</p>
                 )}
 
-                {product.officialDetails?.classifications && product.officialDetails.classifications.length > 0 && (
+                {activeClassifications && activeClassifications.length > 0 && (
                   <div className="pt-2">
                     <div className="text-[11px] font-bold text-teal-950 mb-1.5 uppercase tracking-wider">
                       Certifications:
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {product.officialDetails.classifications.flatMap((c) =>
+                      {activeClassifications.flatMap((c) =>
                         c.values.map((v, i) => (
                           <span
                             key={`${c.name}-${i}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 font-bold text-[11px]"
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 font-bold text-xs"
                           >
-                            <span>✓</span>
+                            <Check className="w-3 h-3 text-teal-700" />
                             <span>{v}</span>
                           </span>
                         ))
@@ -842,21 +1437,21 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             </button>
             {openMobileAccordion === 'features' && (
               <div className="p-3.5 border-t border-slate-100 space-y-3 text-xs leading-relaxed animate-fade-in">
-                {product.officialDetails?.featuresHtml && (
+                {activeFeaturesHtml && (
                   <div className="space-y-1.5">
-                    <h4 className="font-bold text-slate-900">Official Features:</h4>
+                    <h4 className="font-bold text-slate-900">Key Features:</h4>
                     <div
                       className="[&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1.5 text-slate-700"
-                      dangerouslySetInnerHTML={{ __html: product.officialDetails.featuresHtml }}
+                      dangerouslySetInnerHTML={{ __html: activeFeaturesHtml }}
                     />
                   </div>
                 )}
-                {product.officialDetails?.benefitsHtml && (
+                {activeBenefitsHtml && (
                   <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                    <h4 className="font-bold text-emerald-950">Official Health Benefits:</h4>
+                    <h4 className="font-bold text-emerald-950">Health Benefits:</h4>
                     <div
                       className="[&_p]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1.5 text-slate-800"
-                      dangerouslySetInnerHTML={{ __html: product.officialDetails.benefitsHtml }}
+                      dangerouslySetInnerHTML={{ __html: activeBenefitsHtml }}
                     />
                   </div>
                 )}
@@ -880,10 +1475,10 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             </button>
             {openMobileAccordion === 'usage' && (
               <div className="p-3.5 border-t border-slate-100 space-y-3 text-xs leading-relaxed animate-fade-in">
-                {product.officialDetails?.howToUseHtml ? (
+                {activeHowToUseHtml ? (
                   <div
                     className="[&_p]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1.5 text-slate-700"
-                    dangerouslySetInnerHTML={{ __html: product.officialDetails.howToUseHtml }}
+                    dangerouslySetInnerHTML={{ __html: activeHowToUseHtml }}
                   />
                 ) : (
                   <p className="text-slate-700">
@@ -910,15 +1505,15 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             </button>
             {openMobileAccordion === 'ingredients' && (
               <div className="p-3.5 border-t border-slate-100 space-y-3 text-xs animate-fade-in">
-                {product.officialDetails?.ingredientsData?.preText && (
+                {activeIngredientsData?.preText && (
                   <div
                     className="p-3 bg-slate-50 rounded-xl text-slate-800"
-                    dangerouslySetInnerHTML={{ __html: product.officialDetails.ingredientsData.preText }}
+                    dangerouslySetInnerHTML={{ __html: activeIngredientsData.preText }}
                   />
                 )}
 
-                {product.officialDetails?.ingredientsData?.specificationTable &&
-                  product.officialDetails.ingredientsData.specificationTable.length > 0 && (
+                {activeIngredientsData?.specificationTable &&
+                  activeIngredientsData.specificationTable.length > 0 && (
                     <div className="rounded-xl border border-slate-200 overflow-hidden">
                       <div className="bg-teal-900 text-white p-2.5 font-bold text-[11px] flex items-center justify-between">
                         <span>Nutritional Table (ICMR RDA)</span>
@@ -938,7 +1533,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 bg-white">
-                            {product.officialDetails.ingredientsData.specificationTable.map((row, idx) => (
+                            {activeIngredientsData.specificationTable.map((row, idx) => (
                               <tr key={idx}>
                                 <td className="p-2 font-semibold text-slate-900">{row.ingredientName}</td>
                                 <td className="p-2 text-slate-700">{row.values?.[0]?.value || '-'}</td>
@@ -951,10 +1546,10 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                     </div>
                   )}
 
-                {product.officialDetails?.ingredientsData?.postText && (
+                {activeIngredientsData?.postText && (
                   <div
                     className="p-3 bg-teal-50/50 rounded-xl border border-teal-200 text-[11px] text-slate-700 leading-relaxed"
-                    dangerouslySetInnerHTML={{ __html: product.officialDetails.ingredientsData.postText }}
+                    dangerouslySetInnerHTML={{ __html: activeIngredientsData.postText }}
                   />
                 )}
               </div>
@@ -980,18 +1575,18 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                 <div className="grid grid-cols-2 gap-2">
                   <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-center">
                     <div className="text-[10px] text-slate-500 font-medium">SKU</div>
-                    <div className="text-xs font-black text-slate-900 mt-0.5">{product.sku || product.id}</div>
+                    <div className="text-xs font-black text-slate-900 mt-0.5">{currentVariant.sku || product.sku || product.id}</div>
                   </div>
                   <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-center">
                     <div className="text-[10px] text-slate-500 font-medium">Net Quantity</div>
-                    <div className="text-xs font-black text-slate-900 mt-0.5">{product.weight}</div>
+                    <div className="text-xs font-black text-slate-900 mt-0.5">{cleanNetContent(currentVariant.weight) || currentVariant.weight}</div>
                   </div>
                 </div>
 
-                {product.officialDetails?.manufacturingDetails && (
+                {activeManufacturingDetails && (
                   <div
                     className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 leading-relaxed [&_label]:font-bold [&_label]:text-slate-800 [&_div]:mt-1.5 [&_a]:text-teal-700 [&_a]:underline"
-                    dangerouslySetInnerHTML={{ __html: product.officialDetails.manufacturingDetails }}
+                    dangerouslySetInnerHTML={{ __html: activeManufacturingDetails }}
                   />
                 )}
               </div>
@@ -999,7 +1594,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
           </div>
 
           {/* Accordion 6: FAQs */}
-          {product.officialDetails?.faqs && product.officialDetails.faqs.length > 0 && (
+          {activeFaqs && activeFaqs.length > 0 && (
             <div className="rounded-xl border border-slate-200 overflow-hidden bg-white shadow-2xs">
               <button
                 onClick={() => toggleMobileAccordion('faqs')}
@@ -1007,7 +1602,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
               >
                 <span className="flex items-center gap-2">
                   <HelpCircle className="w-3.5 h-3.5 text-teal-700" />
-                  <span>Official FAQs ({product.officialDetails.faqs.length})</span>
+                  <span>Frequently Asked Questions ({activeFaqs.length})</span>
                 </span>
                 <span className="text-teal-700 font-black text-xs">
                   {openMobileAccordion === 'faqs' ? '▲' : '▼'}
@@ -1015,7 +1610,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
               </button>
               {openMobileAccordion === 'faqs' && (
                 <div className="p-3.5 border-t border-slate-100 space-y-2.5 text-xs animate-fade-in">
-                  {product.officialDetails.faqs.map((faq, idx) => (
+                  {activeFaqs.map((faq, idx) => (
                     <div key={idx} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
                       <div className="font-bold text-slate-900 text-xs flex items-start gap-1.5">
                         <span className="text-teal-700 font-black">Q.</span>
@@ -1030,6 +1625,11 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
               )}
             </div>
           )}
+        </div>
+
+        {/* Step 8: Genuinity Assurance Card */}
+        <div>
+          {GenuinityCard}
         </div>
       </div>
 
@@ -1064,45 +1664,115 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
               </span>
             </div>
 
-            {/* Main Image Stage (Clickable -> Dedicated Gallery & Zoom Page) */}
-            <Link
-              href={`/product/${product.id}/gallery?img=${selectedImageIdx}`}
-              className="relative w-full h-80 md:h-96 flex items-center justify-center p-4 group cursor-zoom-in"
-              title="Click to view packaging and zoom images in full-screen"
+            {/* Main Image Stage (Direct Swiping + Floating Chevrons + Click to Inspect) */}
+            <div
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+              onClick={handleImageStageClick}
+              className="relative w-full h-80 md:h-96 flex items-center justify-center p-4 group cursor-zoom-in select-none"
+              title="Swipe left/right or click chevrons to change image, or click to zoom in full-screen"
             >
+              {/* Image Counter Badge */}
+              {imagesList.length > 1 && (
+                <div className="absolute top-3 left-3 px-3 py-1 rounded-full bg-slate-900/75 text-white text-xs font-bold backdrop-blur-xs select-none z-10">
+                  {selectedImageIdx + 1} / {imagesList.length}
+                </div>
+              )}
+
               <img
                 src={currentImage}
-                alt={product.name}
-                className="max-h-full max-w-full object-contain filter drop-shadow-md transition-all duration-300 group-hover:scale-105"
+                alt={`${product.name} - View ${selectedImageIdx + 1}`}
+                className="max-h-full max-w-full object-contain filter drop-shadow-md transition-all duration-300 group-hover:scale-105 pointer-events-none select-none"
                 onError={(e: any) => {
                   e.target.src = 'https://placehold.co/400x400/F0FDFA/0F766E?text=Amway';
                 }}
               />
+
+              {/* Floating Left Arrow (Previous Image) */}
+              {imagesList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handlePrevImage}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/95 hover:bg-white text-slate-800 shadow-md border border-slate-200 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                  aria-label="Previous packaging image"
+                  title="Previous image"
+                >
+                  <ChevronLeft className="w-5 h-5 text-slate-700" />
+                </button>
+              )}
+
+              {/* Floating Right Arrow (Next Image) */}
+              {imagesList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleNextImage}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/95 hover:bg-white text-slate-800 shadow-md border border-slate-200 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                  aria-label="Next packaging image"
+                  title="Next image"
+                >
+                  <ChevronRight className="w-5 h-5 text-slate-700" />
+                </button>
+              )}
+
               {/* Zoom Badge Indicator */}
-              <div className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-bold backdrop-blur-xs flex items-center gap-1.5 transition-all shadow-xs group-hover:bg-teal-900">
+              <div className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-bold backdrop-blur-xs flex items-center gap-1.5 transition-all shadow-xs group-hover:bg-teal-900 pointer-events-none">
                 <ZoomIn className="w-3.5 h-3.5" />
                 <span>Click to Zoom &amp; Inspect</span>
               </div>
-            </Link>
+            </div>
 
-            {/* Packaging Multi-Angle Switcher (Zero Clipping) */}
+            {/* Packaging Multi-Angle Switcher (Full Horizontal Scroll with Lateral Chevrons & Zero Clipping) */}
             {imagesList.length > 1 && (
-              <div className="flex items-center gap-2.5 sm:gap-3 mt-4 pt-4 border-t border-slate-100 overflow-x-auto touch-scroll py-2 px-2 no-scrollbar justify-center w-full">
-                {imagesList.map((img, idx) => (
+              <div className="w-full mt-4 pt-4 border-t border-slate-100 relative">
+                {/* Floating Left Arrow for Thumbnails */}
+                {canScrollDesktopThumbsLeft && (
                   <button
-                    key={idx}
                     type="button"
-                    onClick={() => setSelectedImageIdx(idx)}
-                    className={`w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-xl border p-1 sm:p-1.5 transition-all bg-white cursor-pointer ${
-                      selectedImageIdx === idx
-                        ? 'border-teal-700 ring-2 ring-teal-500/50 shadow-xs ring-offset-1'
-                        : 'border-slate-200 opacity-60 hover:opacity-100'
-                    }`}
-                    title={`View packaging image ${idx + 1}`}
+                    onClick={() => handleScrollDesktopThumbs('left')}
+                    className="absolute -left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white/95 backdrop-blur-xs text-slate-800 border border-slate-300 shadow-md flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-all"
+                    aria-label="Scroll thumbnails left"
                   >
-                    <img src={img} alt="Thumbnail" className="w-full h-full object-contain" />
+                    <ChevronLeft className="w-4 h-4" />
                   </button>
-                ))}
+                )}
+
+                {/* Floating Right Arrow for Thumbnails */}
+                {canScrollDesktopThumbsRight && (
+                  <button
+                    type="button"
+                    onClick={() => handleScrollDesktopThumbs('right')}
+                    className="absolute -right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white/95 backdrop-blur-xs text-slate-800 border border-slate-300 shadow-md flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-all"
+                    aria-label="Scroll thumbnails right"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+
+                <div
+                  ref={desktopThumbContainerRef}
+                  onScroll={checkDesktopThumbScroll}
+                  className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto touch-scroll py-2 px-3 no-scrollbar scroll-smooth w-full justify-start"
+                >
+                  {imagesList.map((img: string, idx: number) => (
+                    <button
+                      key={idx}
+                      ref={(el) => {
+                        desktopThumbItemRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onClick={() => setSelectedImageIdx(idx)}
+                      className={`w-12 h-12 sm:w-14 sm:h-14 shrink-0 rounded-xl border p-1 sm:p-1.5 transition-all bg-white cursor-pointer ${
+                        selectedImageIdx === idx
+                          ? 'border-teal-700 ring-2 ring-teal-500/50 shadow-xs ring-offset-1 scale-105'
+                          : 'border-slate-200 opacity-60 hover:opacity-100'
+                      }`}
+                      title={`View packaging image ${idx + 1}`}
+                    >
+                      <img src={img} alt={`Thumbnail ${idx + 1}`} className="w-full h-full object-contain pointer-events-none" />
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1201,7 +1871,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                   <Package className="w-3.5 h-3.5" />
                   <span>Packaging &amp; Specs</span>
                 </button>
-                {product.officialDetails?.faqs && product.officialDetails.faqs.length > 0 && (
+                {activeFaqs && activeFaqs.length > 0 && (
                   <button
                     onClick={() => setActiveTab('faqs')}
                     className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 ${
@@ -1211,7 +1881,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                     }`}
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
-                    <span>FAQs ({product.officialDetails.faqs.length})</span>
+                    <span>FAQs ({activeFaqs.length})</span>
                   </button>
                 )}
               </div>
@@ -1237,12 +1907,12 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             <div>
               {activeTab === 'overview' && (
                 <div className="space-y-4 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                  {product.officialDetails?.detailsHtml ? (
+                  {activeDetailsHtml ? (
                     <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200">
-                      <h3 className="font-bold text-slate-900 mb-2.5 text-sm">Official Amway Product Overview:</h3>
+                      <h3 className="font-bold text-slate-900 mb-2.5 text-sm">Product Overview:</h3>
                       <div
                         className="[&_p]:mb-2 [&_p:last-child]:mb-0 [&_strong]:font-bold [&_strong]:text-slate-900 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1 text-slate-700 leading-relaxed"
-                        dangerouslySetInnerHTML={{ __html: product.officialDetails.detailsHtml }}
+                        dangerouslySetInnerHTML={{ __html: activeDetailsHtml }}
                       />
                     </div>
                   ) : (
@@ -1252,19 +1922,19 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                     </div>
                   )}
 
-                  {product.officialDetails?.classifications && product.officialDetails.classifications.length > 0 && (
+                  {activeClassifications && activeClassifications.length > 0 && (
                     <div className="p-4 rounded-2xl bg-teal-50/50 border border-teal-200">
                       <h4 className="font-bold text-teal-950 text-xs uppercase tracking-wider mb-2.5">
                         Verified Product Certifications:
                       </h4>
                       <div className="flex flex-wrap gap-2">
-                        {product.officialDetails.classifications.flatMap((c) =>
+                        {activeClassifications.flatMap((c) =>
                           c.values.map((v, i) => (
                             <span
                               key={`${c.name}-${i}`}
                               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white border border-teal-300 text-teal-900 font-bold text-xs shadow-2xs"
                             >
-                              <span>✓</span>
+                              <Check className="w-3 h-3 text-teal-700" />
                               <span>{v}</span>
                             </span>
                           ))
@@ -1277,27 +1947,27 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
               {activeTab === 'features' && (
                 <div className="space-y-4">
-                  {product.officialDetails?.featuresHtml && (
+                  {activeFeaturesHtml && (
                     <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                      <h3 className="font-bold text-slate-900 text-sm">Official Key Features:</h3>
+                      <h3 className="font-bold text-slate-900 text-sm">Key Features:</h3>
                       <div
                         className="[&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-2 [&_li:last-child]:mb-0 [&_strong]:font-bold [&_strong]:text-slate-900 text-xs sm:text-sm text-slate-700 leading-relaxed"
-                        dangerouslySetInnerHTML={{ __html: product.officialDetails.featuresHtml }}
+                        dangerouslySetInnerHTML={{ __html: activeFeaturesHtml }}
                       />
                     </div>
                   )}
 
-                  {product.officialDetails?.benefitsHtml && (
+                  {activeBenefitsHtml && (
                     <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
-                      <h3 className="font-bold text-emerald-950 text-sm">Official Benefits:</h3>
+                      <h3 className="font-bold text-emerald-950 text-sm">Health Benefits:</h3>
                       <div
                         className="[&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-2 [&_li:last-child]:mb-0 [&_strong]:font-bold [&_strong]:text-emerald-950 text-xs sm:text-sm text-slate-800 leading-relaxed"
-                        dangerouslySetInnerHTML={{ __html: product.officialDetails.benefitsHtml }}
+                        dangerouslySetInnerHTML={{ __html: activeBenefitsHtml }}
                       />
                     </div>
                   )}
 
-                  {!product.officialDetails?.featuresHtml && !product.officialDetails?.benefitsHtml && (
+                  {!activeFeaturesHtml && !activeBenefitsHtml && (
                     <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
                       <h3 className="font-bold text-slate-900 text-sm mb-2">Highlights:</h3>
                       <p className="text-xs text-slate-700 leading-relaxed">{product.usp}</p>
@@ -1308,12 +1978,12 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
               {activeTab === 'usage' && (
                 <div className="space-y-4">
-                  {product.officialDetails?.howToUseHtml ? (
+                  {activeHowToUseHtml ? (
                     <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                      <h3 className="font-bold text-slate-900 text-sm">Official Usage Instructions &amp; Directions:</h3>
+                      <h3 className="font-bold text-slate-900 text-sm">Usage Instructions &amp; Directions:</h3>
                       <div
                         className="[&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1.5 [&_strong]:font-bold [&_strong]:text-slate-900 text-xs sm:text-sm text-slate-700 leading-relaxed"
-                        dangerouslySetInnerHTML={{ __html: product.officialDetails.howToUseHtml }}
+                        dangerouslySetInnerHTML={{ __html: activeHowToUseHtml }}
                       />
                     </div>
                   ) : (
@@ -1332,17 +2002,17 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
               {activeTab === 'ingredients' && (
                 <div className="space-y-4">
-                  {product.officialDetails?.ingredientsData ? (
+                  {activeIngredientsData ? (
                     <>
-                      {product.officialDetails.ingredientsData.preText && (
+                      {activeIngredientsData.preText && (
                         <div
                           className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-medium [&_p]:mb-1 [&_strong]:font-bold [&_strong]:text-slate-950"
-                          dangerouslySetInnerHTML={{ __html: product.officialDetails.ingredientsData.preText }}
+                          dangerouslySetInnerHTML={{ __html: activeIngredientsData.preText }}
                         />
                       )}
 
-                      {product.officialDetails.ingredientsData.specificationTable &&
-                        product.officialDetails.ingredientsData.specificationTable.length > 0 && (
+                      {activeIngredientsData.specificationTable &&
+                        activeIngredientsData.specificationTable.length > 0 && (
                           <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
                             <div className="bg-teal-900 text-white p-3 font-bold text-xs flex items-center justify-between">
                               <span>Nutritional Information &amp; ICMR RDA Guidelines</span>
@@ -1358,7 +2028,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 bg-white">
-                                  {product.officialDetails.ingredientsData.specificationTable.map((row, idx) => (
+                                  {activeIngredientsData.specificationTable.map((row, idx) => (
                                     <tr key={idx} className="hover:bg-teal-50/30 transition-colors">
                                       <td className="p-2.5 sm:p-3 font-semibold text-slate-900">{row.ingredientName}</td>
                                       <td className="p-2.5 sm:p-3 text-slate-700">{row.values?.[0]?.value || '-'}</td>
@@ -1371,10 +2041,10 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                           </div>
                         )}
 
-                      {product.officialDetails.ingredientsData.postText && (
+                      {activeIngredientsData.postText && (
                         <div
                           className="p-3.5 bg-teal-50/50 rounded-xl border border-teal-200 text-xs text-slate-700 leading-relaxed [&_p]:mb-1"
-                          dangerouslySetInnerHTML={{ __html: product.officialDetails.ingredientsData.postText }}
+                          dangerouslySetInnerHTML={{ __html: activeIngredientsData.postText }}
                         />
                       )}
                     </>
@@ -1394,11 +2064,11 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                       <div className="text-[11px] text-slate-500 font-medium">Product Code / SKU</div>
-                      <div className="text-sm font-black text-slate-900 mt-1">{product.sku || product.id}</div>
+                      <div className="text-sm font-black text-slate-900 mt-1">{currentVariant.sku || product.sku || product.id}</div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                       <div className="text-[11px] text-slate-500 font-medium">Net Quantity</div>
-                      <div className="text-sm font-black text-slate-900 mt-1">{product.weight}</div>
+                      <div className="text-sm font-black text-slate-900 mt-1">{cleanNetContent(currentVariant.weight) || currentVariant.weight || cleanNetContent(product.weight) || product.weight}</div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                       <div className="text-[11px] text-slate-500 font-medium">Category</div>
@@ -1429,26 +2099,26 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                     </div>
                   )}
 
-                  {product.officialDetails?.manufacturingDetails && (
+                  {activeManufacturingDetails && (
                     <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                       <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-2">
-                        Official Manufacturer &amp; Regulatory Details:
+                        Manufacturer &amp; Regulatory Details:
                       </h4>
                       <div
                         className="text-xs text-slate-600 leading-relaxed [&_label]:font-bold [&_label]:text-slate-800 [&_div]:mt-1.5 [&_a]:text-teal-700 [&_a]:underline"
-                        dangerouslySetInnerHTML={{ __html: product.officialDetails.manufacturingDetails }}
+                        dangerouslySetInnerHTML={{ __html: activeManufacturingDetails }}
                       />
                     </div>
                   )}
                 </div>
               )}
 
-              {activeTab === 'faqs' && product.officialDetails?.faqs && (
+              {activeTab === 'faqs' && activeFaqs && (
                 <div className="space-y-3">
                   <h3 className="font-bold text-slate-900 text-sm mb-1">
-                    Official Frequently Asked Questions:
+                    Frequently Asked Questions:
                   </h3>
-                  {product.officialDetails.faqs.map((faq, idx) => (
+                  {activeFaqs.map((faq, idx) => (
                     <div key={idx} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
                       <div className="font-bold text-slate-900 text-xs flex items-start gap-2">
                         <span className="text-teal-700 font-black">Q.</span>

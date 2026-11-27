@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "mcp": "tsx src/mcp/cli.ts",
-    "test:mcp": "tsx src/mcp/test-mcp.ts"
+    "test:mcp": "tsx src/mcp/test-mcp.ts",
+    "test:seed-mock": "node tests/test_data_manager.js seed",
+    "test:revert": "node tests/test_data_manager.js revert"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

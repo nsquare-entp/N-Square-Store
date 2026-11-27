@@ -3,6 +3,7 @@ import path from 'path';
 import { CustomerOrder } from '../types/user';
 import { getDataFilePath, atomicWriteJson } from '../utils/dataPath';
 import { supabase, getSupabaseAdmin, isSupabaseConfigured } from '../utils/supabase';
+import { getUserById, getUserByLoginKey } from './userService';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -10,6 +11,7 @@ declare global {
 }
 
 let lastOrdersSyncTimestamp = 0;
+let lastOrdersFileMtime = 0;
 const ORDERS_SYNC_TTL_MS = 30 * 1000; // 30 seconds SWR window
 let isSyncingOrders = false;
 
@@ -90,22 +92,32 @@ function mapRowToOrder(row: any): CustomerOrder {
 }
 
 /**
- * Revalidates orders from Supabase (SWR pattern)
+ * Revalidates orders from Supabase (SWR pattern) while safely merging with local orders
  */
 export async function syncOrdersFromSupabase(): Promise<CustomerOrder[]> {
   if (!isSupabaseConfigured) return getAllOrders();
   try {
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
-    if (error || !data || data.length === 0) {
+    if (error) {
+      console.warn('[OrderService] Supabase sync note:', error.message);
       return getAllOrders();
     }
-    const mapped = data.map(mapRowToOrder);
-    globalThis.__nsquare_orders_cache__ = mapped;
+    const remoteOrders = (data || []).map(mapRowToOrder);
+    const sorted = remoteOrders.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    globalThis.__nsquare_orders_cache__ = sorted;
     lastOrdersSyncTimestamp = Date.now();
 
     const filePath = getOrdersFilePath();
-    atomicWriteJson(filePath, mapped);
-    return mapped;
+    atomicWriteJson(filePath, sorted);
+    try {
+      lastOrdersFileMtime = fs.statSync(filePath).mtimeMs;
+    } catch {
+      // ignore
+    }
+    return sorted;
   } catch (err: any) {
     console.warn('[OrderService] Supabase sync note:', err?.message || err);
     return getAllOrders();
@@ -116,30 +128,31 @@ export async function syncOrdersFromSupabase(): Promise<CustomerOrder[]> {
  * Zero-latency order retrieval: in-memory / local disk first, background SWR.
  */
 export function getAllOrders(forceReload = false): CustomerOrder[] {
-  if (!forceReload && globalThis.__nsquare_orders_cache__) {
-    // SWR trigger
-    const now = Date.now();
-    if (isSupabaseConfigured && !isSyncingOrders && now - lastOrdersSyncTimestamp > ORDERS_SYNC_TTL_MS) {
-      isSyncingOrders = true;
-      syncOrdersFromSupabase().finally(() => {
-        isSyncingOrders = false;
-      });
-    }
-    return globalThis.__nsquare_orders_cache__;
-  }
-
   const filePath = getOrdersFilePath();
+  let fileMtime = 0;
   if (fs.existsSync(filePath)) {
     try {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed)) {
-        globalThis.__nsquare_orders_cache__ = parsed.sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
+      fileMtime = fs.statSync(filePath).mtimeMs;
+    } catch {
+      // ignore
+    }
+  }
+
+  // Reload from disk if not yet loaded, forced, or file changed on disk
+  if (forceReload || !globalThis.__nsquare_orders_cache__ || (fileMtime > 0 && fileMtime !== lastOrdersFileMtime)) {
+    if (fs.existsSync(filePath)) {
+      try {
+        const content = fs.readFileSync(filePath, 'utf-8');
+        const parsed = JSON.parse(content);
+        if (Array.isArray(parsed)) {
+          globalThis.__nsquare_orders_cache__ = parsed.sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          lastOrdersFileMtime = fileMtime;
+        }
+      } catch (e) {
+        console.error('[OrderService] Error reading orders.json:', e);
       }
-    } catch (e) {
-      console.error('[OrderService] Error reading orders.json:', e);
     }
   }
 
@@ -161,9 +174,11 @@ export function getAllOrders(forceReload = false): CustomerOrder[] {
 
 export function saveAllOrders(orders: CustomerOrder[]): void {
   globalThis.__nsquare_orders_cache__ = orders;
+  lastOrdersSyncTimestamp = Date.now(); // Reset SWR cooldown so it doesn't overwrite immediate changes
   const filePath = getOrdersFilePath();
   try {
     atomicWriteJson(filePath, orders);
+    lastOrdersFileMtime = fs.statSync(filePath).mtimeMs;
   } catch (e: any) {
     if (e?.code !== 'EROFS' && e?.code !== 'EACCES') {
       console.error('[OrderService] Error saving orders.json:', e);
@@ -183,9 +198,38 @@ export function saveAllOrders(orders: CustomerOrder[]): void {
   }
 }
 
-export function getOrdersByUserId(userId: string): CustomerOrder[] {
-  const orders = getAllOrders();
-  return orders.filter((o) => o.userId === userId);
+export function getOrdersByUserId(userIdOrMobile: string, forceReload = true): CustomerOrder[] {
+  const orders = getAllOrders(forceReload);
+  if (!userIdOrMobile) return [];
+  const clean = userIdOrMobile.trim().toLowerCase();
+  const digits = clean.replace(/\D/g, '');
+
+  let matchedUserId = clean;
+  let matchedMobileDigits = digits.length >= 10 ? digits.slice(-10) : '';
+
+  try {
+    const user = getUserById(userIdOrMobile) || getUserByLoginKey(userIdOrMobile);
+    if (user) {
+      if (user.id) matchedUserId = user.id.toLowerCase();
+      if (user.mobile) {
+        const uDigits = user.mobile.replace(/\D/g, '');
+        if (uDigits.length >= 10) matchedMobileDigits = uDigits.slice(-10);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return orders.filter((o) => {
+    const oUid = (o.userId || '').trim().toLowerCase();
+    const oMobile = (o.userMobile || '').replace(/\D/g, '');
+    const oMobileDigits = oMobile.length >= 10 ? oMobile.slice(-10) : oMobile;
+
+    if (oUid && (oUid === clean || oUid === matchedUserId)) return true;
+    if (matchedMobileDigits && oMobileDigits && oMobileDigits === matchedMobileDigits) return true;
+    if (digits.length >= 10 && oMobileDigits === digits.slice(-10)) return true;
+    return false;
+  });
 }
 
 export function createOrder(data: Omit<CustomerOrder, 'id' | 'createdAt' | 'updatedAt'>): CustomerOrder {

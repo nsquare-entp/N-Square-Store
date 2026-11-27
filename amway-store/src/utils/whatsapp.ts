@@ -1,4 +1,5 @@
 import { CartItem } from '../store/useCartStore';
+import { SOCIAL_LINKS } from '../config/social';
 
 export const generateWhatsAppMessageText = (items: CartItem[]) => {
   if (items.length === 0) return "";
@@ -19,10 +20,11 @@ export const generateWhatsAppMessageText = (items: CartItem[]) => {
 
 export const generateWhatsAppLink = (
   items: CartItem[], 
-  businessNumber: string = "917093859526"
+  businessNumber?: string
 ) => {
+  const targetNumber = businessNumber || SOCIAL_LINKS.whatsappNumber || "917093859526";
   const message = generateWhatsAppMessageText(items);
   if (!message) return "#";
   const encodedMessage = encodeURIComponent(message);
-  return `https://wa.me/${businessNumber}?text=${encodedMessage}`;
+  return `https://wa.me/${targetNumber}?text=${encodedMessage}`;
 };

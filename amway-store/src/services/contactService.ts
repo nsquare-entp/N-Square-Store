@@ -21,18 +21,18 @@ export interface ContactSettings {
 }
 
 const DEFAULT_SETTINGS: ContactSettings = {
-  storeName: 'N-Square Official',
+  storeName: 'N-Square Store',
   tagline: 'Authorized Amway Direct Selling Partner • Evidence-Based Wellness',
-  whatsappNumber: '919876543210',
-  whatsappDisplayText: '+91 98765 43210',
+  whatsappNumber: '917093859526',
+  whatsappDisplayText: '+91 7093859526',
   instagramUrl: 'https://www.instagram.com/n_square_official/',
   instagramHandle: '@n_square_official',
   linkedinUrl: 'https://www.linkedin.com/company/n-square-official/',
   linkedinHandle: 'N-Square Official',
   youtubeUrl: 'https://www.youtube.com/@N_Square_Official',
   youtubeHandle: '@N_Square_Official',
-  supportPhone: '+91 98765 43210',
-  supportEmail: 'care@nsquareofficial.com',
+  supportPhone: '+91 7093859526',
+  supportEmail: 'entp.nsquare@gmail.com',
   officeAddress: 'Authorized Amway Direct Seller Regional Fulfillment, Bengaluru, Karnataka, India',
   supportHours: 'Monday – Sunday: 9:00 AM – 9:00 PM IST',
   welcomeMessage: 'Have questions about authentic Amway nutrition, wellness, beauty, or personal care essentials? Connect with our dedicated team across any of our official channels.',

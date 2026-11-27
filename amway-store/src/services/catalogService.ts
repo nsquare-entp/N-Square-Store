@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { initStockScheduler } from './stockService';
+import { initMonitorScheduler } from './monitorService';
 import { getDataDir, atomicWriteJson } from '../utils/dataPath';
 import { supabase, getSupabaseAdmin, isSupabaseConfigured } from '../utils/supabase';
+import { updateAllUserCartsForProduct, syncAllUserCartsWithCatalog } from './userService';
 
 export interface MedicalStandardRow {
   ingredient: string;
@@ -35,6 +37,17 @@ export interface OfficialIngredientsData {
   postText?: string;
 }
 
+export interface ProductSocialLink {
+  title?: string;
+  url: string;
+}
+
+export interface ProductSocialPosts {
+  instagram?: ProductSocialLink[];
+  youtube?: ProductSocialLink[];
+  linkedin?: ProductSocialLink[];
+}
+
 export interface OfficialProductDetails {
   sku: string;
   officialName?: string;
@@ -52,6 +65,7 @@ export interface OfficialProductDetails {
   faqs?: Array<{ question: string; answer: string }>;
   classifications?: Array<{ name: string; values: string[] }>;
   galleryImages?: string[];
+  socialPosts?: ProductSocialPosts;
 }
 
 export interface ProductVariant {
@@ -63,6 +77,14 @@ export interface ProductVariant {
   savings: number;
   discountPercent: number;
   inStock?: boolean;
+  image?: string;
+  images?: string[];
+  detailsHtml?: string;
+  featuresHtml?: string;
+  benefitsHtml?: string;
+  howToUseHtml?: string;
+  ingredientsData?: OfficialIngredientsData;
+  faqs?: Array<{ question: string; answer: string }>;
 }
 
 export interface CatalogProduct {
@@ -91,6 +113,8 @@ export interface CatalogProduct {
   totalIngredientsCount: number;
   complianceRating: 'Good' | 'Moderate' | 'Bad';
   officialDetails?: OfficialProductDetails;
+  socialPosts?: ProductSocialPosts;
+  inStock?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -312,7 +336,7 @@ function loadAllFromDisk(): CatalogProduct[] {
 
   let officialAmwayData: Record<string, OfficialProductDetails> = {};
   const officialDetailsPath = path.join(activeDataDir, 'official_amway_details.json');
-  if (loadedProducts.length === 0 && fs.existsSync(officialDetailsPath)) {
+  if (fs.existsSync(officialDetailsPath)) {
     try {
       officialAmwayData = JSON.parse(fs.readFileSync(officialDetailsPath, 'utf-8'));
     } catch (e) {
@@ -462,6 +486,42 @@ function loadAllFromDisk(): CatalogProduct[] {
     }
   }
 
+  // ALWAYS hydrate and enrich activeProducts with full official Amway details (HTML, Features, Benefits, Usage, FAQs)
+  for (let i = 0; i < activeProducts.length; i++) {
+    const p = activeProducts[i];
+    const off = officialAmwayData[p.sku] || officialAmwayData[p.id];
+    if (off) {
+      const cur: Partial<OfficialProductDetails> = p.officialDetails || {};
+      const hasDetails = Boolean(cur.detailsHtml && cur.detailsHtml.trim());
+      const hasFeatures = Boolean(cur.featuresHtml && cur.featuresHtml.trim());
+      const hasBenefits = Boolean(cur.benefitsHtml && cur.benefitsHtml.trim());
+      const hasUsage = Boolean(cur.howToUseHtml && cur.howToUseHtml.trim());
+      const hasFaqs = Boolean(cur.faqs && cur.faqs.length > 0);
+
+      activeProducts[i] = {
+        ...p,
+        officialDetails: {
+          ...off,
+          ...cur,
+          detailsHtml: hasDetails ? cur.detailsHtml : off.detailsHtml,
+          featuresHtml: hasFeatures ? cur.featuresHtml : off.featuresHtml,
+          benefitsHtml: hasBenefits ? cur.benefitsHtml : off.benefitsHtml,
+          howToUseHtml: hasUsage ? cur.howToUseHtml : off.howToUseHtml,
+          faqs: hasFaqs ? cur.faqs : off.faqs,
+          ingredientsData: cur.ingredientsData && cur.ingredientsData.specificationTable && cur.ingredientsData.specificationTable.length > 0
+            ? cur.ingredientsData
+            : (off.ingredientsData || cur.ingredientsData),
+          galleryImages: cur.galleryImages && cur.galleryImages.length > 0
+            ? cur.galleryImages
+            : (off.galleryImages || p.images),
+          classifications: cur.classifications && cur.classifications.length > 0
+            ? cur.classifications
+            : (off.classifications || []),
+        },
+      };
+    }
+  }
+
   categorySummaries = summaries;
   return activeProducts;
 }
@@ -502,42 +562,81 @@ export async function syncCatalogFromSupabase(): Promise<CatalogProduct[] | null
       globalThis.__nsquare_category_summaries__ = categorySummaries;
     }
 
-    const mapped: CatalogProduct[] = dbProducts.map((row: any) => ({
-      id: row.id,
-      sku: row.sku,
-      name: row.name,
-      category: row.category,
-      categoryId: row.category_id || 'category1',
-      categoryDescription: row.category_description || '',
-      parentCategory: row.parent_category || 'Nutritional',
-      parentCategoryId: row.parent_category_id || 'nutritional',
-      weight: row.weight,
-      pack_sizes: Array.isArray(row.pack_sizes) ? row.pack_sizes : [row.weight],
-      variants: Array.isArray(row.variants) ? row.variants : [],
-      price: Number(row.price),
-      mrp: Number(row.mrp),
-      savings: Number(row.savings) || Math.max(0, Number(row.mrp) - Number(row.price)),
-      priceString: row.price_string || `MRP: ₹${row.mrp} | Direct Selling Price: ₹${row.price}`,
-      image: row.image,
-      images: Array.isArray(row.images) ? row.images : [row.image],
-      usp: row.usp || '',
-      clinical_nutrition_rationale: row.clinical_nutrition_rationale || undefined,
-      medical_standards_validation: row.medical_standards_validation || undefined,
-      who_may_use: Array.isArray(row.who_may_use) ? row.who_may_use : [],
-      who_should_not_use: Array.isArray(row.who_should_not_use) ? row.who_should_not_use : [],
-      totalIngredientsCount: row.total_ingredients_count || 0,
-      complianceRating: row.compliance_rating || 'Good',
-      officialDetails: row.official_details || undefined,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    const activeDir = getActiveDataDir();
+    let officialAmwayData: Record<string, OfficialProductDetails> = {};
+    const officialDetailsPath = path.join(activeDir, 'official_amway_details.json');
+    if (fs.existsSync(officialDetailsPath)) {
+      try {
+        officialAmwayData = JSON.parse(fs.readFileSync(officialDetailsPath, 'utf-8'));
+      } catch (e) {}
+    }
+
+    const mapped: CatalogProduct[] = dbProducts.map((row: any) => {
+      const off = officialAmwayData[row.sku] || officialAmwayData[row.id];
+      const curOfficial: Partial<OfficialProductDetails> = row.official_details || {};
+      const mergedOfficial = off
+        ? {
+            ...off,
+            ...curOfficial,
+            detailsHtml: curOfficial.detailsHtml && curOfficial.detailsHtml.trim() ? curOfficial.detailsHtml : off.detailsHtml,
+            featuresHtml: curOfficial.featuresHtml && curOfficial.featuresHtml.trim() ? curOfficial.featuresHtml : off.featuresHtml,
+            benefitsHtml: curOfficial.benefitsHtml && curOfficial.benefitsHtml.trim() ? curOfficial.benefitsHtml : off.benefitsHtml,
+            howToUseHtml: curOfficial.howToUseHtml && curOfficial.howToUseHtml.trim() ? curOfficial.howToUseHtml : off.howToUseHtml,
+            faqs: curOfficial.faqs && curOfficial.faqs.length > 0 ? curOfficial.faqs : off.faqs,
+            ingredientsData: curOfficial.ingredientsData && curOfficial.ingredientsData.specificationTable && curOfficial.ingredientsData.specificationTable.length > 0
+              ? curOfficial.ingredientsData
+              : (off.ingredientsData || curOfficial.ingredientsData),
+            galleryImages: curOfficial.galleryImages && curOfficial.galleryImages.length > 0
+              ? curOfficial.galleryImages
+              : (off.galleryImages || (Array.isArray(row.images) ? row.images : [row.image])),
+            classifications: curOfficial.classifications && curOfficial.classifications.length > 0
+              ? curOfficial.classifications
+              : (off.classifications || []),
+          }
+        : row.official_details || undefined;
+
+      return {
+        id: row.id,
+        sku: row.sku,
+        name: row.name,
+        category: row.category,
+        categoryId: row.category_id || 'category1',
+        categoryDescription: row.category_description || '',
+        parentCategory: row.parent_category || 'Nutritional',
+        parentCategoryId: row.parent_category_id || 'nutritional',
+        weight: row.weight,
+        pack_sizes: Array.isArray(row.pack_sizes) ? row.pack_sizes : [row.weight],
+        variants: Array.isArray(row.variants) ? row.variants : [],
+        price: Number(row.price),
+        mrp: Number(row.mrp),
+        savings: Number(row.savings) || Math.max(0, Number(row.mrp) - Number(row.price)),
+        priceString: row.price_string || `MRP: ₹${row.mrp} | Direct Selling Price: ₹${row.price}`,
+        image: row.image,
+        images: Array.isArray(row.images) ? row.images : [row.image],
+        usp: row.usp || '',
+        clinical_nutrition_rationale: row.clinical_nutrition_rationale || undefined,
+        medical_standards_validation: row.medical_standards_validation || undefined,
+        who_may_use: Array.isArray(row.who_may_use) ? row.who_may_use : [],
+        who_should_not_use: Array.isArray(row.who_should_not_use) ? row.who_should_not_use : [],
+        totalIngredientsCount: row.total_ingredients_count || 0,
+        complianceRating: row.compliance_rating || 'Good',
+        officialDetails: mergedOfficial,
+        socialPosts: row.social_posts || row.official_details?.socialPosts || mergedOfficial?.socialPosts || off?.socialPosts || undefined,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
 
     globalThis.__nsquare_catalog_cache__ = mapped;
     lastSupabaseFetchTimestamp = Date.now();
 
-    const activeDir = getActiveDataDir();
     const cachePath = path.join(activeDir, 'supabase_catalog_cache.json');
     atomicWriteJson(cachePath, mapped);
+
+    // Keep all registered user carts synced with latest catalog
+    try {
+      syncAllUserCartsWithCatalog(mapped);
+    } catch {}
 
     return mapped;
   } catch (err: any) {
@@ -550,6 +649,12 @@ export function reloadCatalogFromDisk(): CatalogProduct[] {
   const loaded = loadAllFromDisk();
   globalThis.__nsquare_catalog_cache__ = loaded;
   globalThis.__nsquare_category_summaries__ = categorySummaries;
+
+  // Keep all registered user carts synced with latest disk catalog
+  try {
+    syncAllUserCartsWithCatalog(loaded);
+  } catch {}
+
   return loaded;
 }
 
@@ -569,6 +674,7 @@ export function getCatalog(): CatalogProduct[] {
     try {
       const skus = loaded.map((p) => p.sku || p.id).filter(Boolean);
       initStockScheduler(skus);
+      initMonitorScheduler();
     } catch (e) {
       // background scheduler notice
     }
@@ -691,6 +797,13 @@ export function upsertProduct(productInput: Partial<CatalogProduct> & { name: st
     officialDetails.galleryImages = images;
   }
 
+  const socialPosts = productInput.socialPosts || existing?.socialPosts || officialDetails.socialPosts || {
+    instagram: [],
+    youtube: [],
+    linkedin: [],
+  };
+  officialDetails.socialPosts = socialPosts;
+
   // Process variants if passed or keep existing
   let processedVariants: ProductVariant[] | undefined = undefined;
   if (productInput.variants && Array.isArray(productInput.variants) && productInput.variants.length > 0) {
@@ -705,6 +818,14 @@ export function upsertProduct(productInput: Partial<CatalogProduct> & { name: st
         savings: Math.max(0, vMrp - vPrice),
         discountPercent: vMrp > vPrice ? Math.round(((vMrp - vPrice) / vMrp) * 100) : 0,
         inStock: v.inStock !== undefined ? v.inStock : true,
+        image: v.image,
+        images: v.images,
+        detailsHtml: v.detailsHtml,
+        featuresHtml: v.featuresHtml,
+        benefitsHtml: v.benefitsHtml,
+        howToUseHtml: v.howToUseHtml,
+        ingredientsData: v.ingredientsData,
+        faqs: v.faqs,
       };
     });
   } else if (existing?.variants && existing.variants.length > 0) {
@@ -737,6 +858,7 @@ export function upsertProduct(productInput: Partial<CatalogProduct> & { name: st
     totalIngredientsCount: productInput.medical_standards_validation?.verification_table?.length || existing?.totalIngredientsCount || 0,
     complianceRating: computeProductCompliance(productInput.medical_standards_validation?.verification_table) || existing?.complianceRating || 'Good',
     officialDetails,
+    socialPosts,
     createdAt: existing ? existing.createdAt : new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -782,6 +904,13 @@ export function upsertProduct(productInput: Partial<CatalogProduct> & { name: st
     console.error('[CatalogService] Error persisting custom overrides:', e);
   }
 
+  // 3.5. Live cart synchronization: update price in all registered customer carts in database & Supabase
+  try {
+    updateAllUserCartsForProduct(fullProduct);
+  } catch (err) {
+    console.warn('[CatalogService] User cart sync note:', err);
+  }
+
   // 4. Remove from deleted_products.json if previously deleted
   try {
     const deletedPath = path.join(activeDir, 'deleted_products.json');
@@ -791,6 +920,14 @@ export function upsertProduct(productInput: Partial<CatalogProduct> & { name: st
       atomicWriteJson(deletedPath, deletedList);
     }
   } catch (e) {}
+
+  // 4.5. Persist directly to supabase_catalog_cache.json
+  try {
+    const cachePath = path.join(activeDir, 'supabase_catalog_cache.json');
+    atomicWriteJson(cachePath, products);
+  } catch (e) {
+    console.error('[CatalogService] Error persisting to supabase_catalog_cache.json:', e);
+  }
 
   // 5. Asynchronously persist to Supabase
   if (isSupabaseConfigured) {
@@ -868,6 +1005,12 @@ export function deleteProduct(idOrSku: string): boolean {
       deletedList.push(idOrSku);
       atomicWriteJson(deletedPath, deletedList);
     }
+  } catch (e) {}
+
+  // 2.5. Persist filtered catalog directly to supabase_catalog_cache.json
+  try {
+    const cachePath = path.join(activeDir, 'supabase_catalog_cache.json');
+    atomicWriteJson(cachePath, filtered);
   } catch (e) {}
 
   // 3. Asynchronously mark inactive in Supabase

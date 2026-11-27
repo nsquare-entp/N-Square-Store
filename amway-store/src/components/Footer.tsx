@@ -23,13 +23,13 @@ export default function Footer() {
             <div className="w-8 h-8 flex items-center justify-center shrink-0">
               <img
                 src="/images/logo.png"
-                alt="N-Square Official Logo"
+                alt="N-Square Store Logo"
                 className="w-full h-full object-contain filter drop-shadow-2xs"
               />
             </div>
             <div>
               <span className="font-black text-slate-900 text-sm sm:text-base leading-tight block">
-                N-Square <span className="text-teal-700">Official</span>
+                N-Square <span className="text-teal-700">Store</span>
               </span>
               <span className="text-[10px] text-teal-700 font-semibold block">
                 Authorized Amway Direct Selling Partner
@@ -70,7 +70,7 @@ export default function Footer() {
           <div className="flex items-center gap-2 flex-wrap justify-center">
             {/* WhatsApp */}
             <a
-              href={getWhatsAppContactUrl('Hello N-Square Official, I would like to inquire about Amway products.')}
+              href={getWhatsAppContactUrl('Hello N-Square Store, I would like to inquire about Amway products.')}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition-all"
@@ -128,8 +128,8 @@ export default function Footer() {
 
         {/* Bottom: Minimal One-Line Copyright */}
         <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-1 text-[10px] text-slate-400 text-center sm:text-left pr-12 sm:pr-0">
-          <p>© {new Date().getFullYear()} N-Square Official. Authentic Amway Direct Selling Partner.</p>
-          <p className="text-[9.5px] text-slate-400">All products dispatched directly from Amway India regional fulfillment centers.</p>
+          <p>© {new Date().getFullYear()} N-Square Store. Authentic Amway Direct Selling Partner.</p>
+          <p className="text-xs text-slate-400">All products dispatched directly from Amway India regional fulfillment centers.</p>
         </div>
       </div>
     </footer>

@@ -4,21 +4,38 @@
  */
 
 const DEFAULT_SOCIAL = {
-  storeName: 'N-Square Official',
+  storeName: 'N-Square Store',
   tagline: 'Authorized Amway Direct Selling Partner • Evidence-Based Wellness',
-  whatsappNumber: '919876543210',
-  whatsappDisplayText: '+91 98765 43210',
-  whatsappUrl: 'https://wa.me/919876543210',
+  whatsappNumber: '917093859526',
+  whatsappDisplayText: '+91 7093859526',
+  whatsappUrl: 'https://wa.me/917093859526',
   instagramUrl: 'https://www.instagram.com/n_square_official/',
   instagramHandle: '@n_square_official',
   linkedinUrl: 'https://www.linkedin.com/company/n-square-official/',
   linkedinHandle: 'N-Square Official',
   youtubeUrl: 'https://www.youtube.com/@N_Square_Official',
   youtubeHandle: '@N_Square_Official',
-  supportEmail: 'care@nsquareofficial.com',
-  supportPhone: '+91 98765 43210',
+  supportEmail: 'entp.nsquare@gmail.com',
+  supportPhone: '+91 7093859526',
   hours: 'Mon - Sun: 9:00 AM - 9:00 PM IST',
 };
+
+let isAutoFetchingContact = false;
+function autoFetchContact() {
+  if (typeof window === 'undefined' || isAutoFetchingContact) return;
+  isAutoFetchingContact = true;
+  fetch('/api/contact')
+    .then((r) => r.json())
+    .then((d) => {
+      if (d?.success && d?.contact) {
+        window.localStorage.setItem('nsquare_contact_settings', JSON.stringify(d.contact));
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      isAutoFetchingContact = false;
+    });
+}
 
 function getStoredSocial(): typeof DEFAULT_SOCIAL {
   if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
@@ -44,6 +61,8 @@ function getStoredSocial(): typeof DEFAULT_SOCIAL {
           supportPhone: parsed.supportPhone || DEFAULT_SOCIAL.supportPhone,
           hours: parsed.supportHours || DEFAULT_SOCIAL.hours,
         };
+      } else {
+        autoFetchContact();
       }
     } catch (e) {
       // safe fallback
@@ -73,7 +92,7 @@ export function getWhatsAppContactUrl(message?: string, customNumber?: string): 
   const number = customNumber || SOCIAL_LINKS.whatsappNumber;
   const text = message
     ? encodeURIComponent(message)
-    : encodeURIComponent('Hi N-Square Official, I would like to consult with an Amway specialist regarding authentic nutrition, wellness, and personal care products.');
+    : encodeURIComponent('Hi N-Square Store, I would like to consult with an Amway specialist regarding authentic nutrition, wellness, and personal care products.');
   return `https://wa.me/${number}?text=${text}`;
 }
 
@@ -88,7 +107,7 @@ export function getWhatsAppFirstOrderUrl(
 ): string {
   const number = customNumber || SOCIAL_LINKS.whatsappNumber;
   const lines = [
-    `*NEW CUSTOMER ORDER REQUEST - N-SQUARE OFFICIAL*`,
+    `*NEW CUSTOMER ORDER REQUEST - N-SQUARE STORE*`,
     `Customer: ${customerName || 'New Customer'}`,
     `Mobile: ${customerMobile || 'Direct WhatsApp'}`,
     ``,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -20,6 +20,40 @@ import {
   Settings,
   Plus,
   Check,
+  ExternalLink,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Folder,
+  AlertTriangle,
+  RefreshCw,
+  FileText,
+  Tag,
+  Sparkles,
+  Phone,
+  Mail,
+  Shield,
+  ArrowRight,
+  Star,
+  Trash2,
+  Edit2,
+  Save,
+  Eye,
+  Utensils,
+  FlaskConical,
+  HelpCircle,
+  IndianRupee,
+  Truck,
+  User,
+  ShoppingCart,
+  Leaf,
+  Lightbulb,
+  LogOut,
+  Microscope,
+  Share2,
+  Camera,
+  PlaySquare,
 } from 'lucide-react';
 import { UserAccount, CustomerOrder, AccountUpdateRequest } from '../../types/user';
 import CustomerManagementStudio from '../../components/admin/CustomerManagementStudio';
@@ -29,6 +63,7 @@ import ChangePinModal from '../../components/admin/ChangePinModal';
 import CategoryIcon from '../../components/CategoryIcon';
 import { saveAdminSession, getAdminSession } from '../../utils/sessionManager';
 import { adminFetch } from '../../utils/adminFetch';
+import { dialog } from '../../store/useDialogStore';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,6 +118,11 @@ interface ProductItem {
       name: string;
       values: string[];
     }>;
+  };
+  socialPosts?: {
+    instagram?: Array<{ title?: string; url: string }>;
+    youtube?: Array<{ title?: string; url: string }>;
+    linkedin?: Array<{ title?: string; url: string }>;
   };
 }
 
@@ -221,10 +261,90 @@ export default function AdminPage() {
   const [loadingCategories, setLoadingCategories] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Partial<GlobalCategory> | null>(null);
 
-  // Product Edit / Create Modal state
+  // Product Edit / Create Modal & Full-Screen Studio state
   const [editingProduct, setEditingProduct] = useState<Partial<ProductItem> | null>(null);
-  const [editorSubTab, setEditorSubTab] = useState<'basic' | 'images' | 'overview' | 'features' | 'usage' | 'nutrition' | 'faqs'>('basic');
+  const [initialProductSnapshot, setInitialProductSnapshot] = useState<string>('');
+  const [pendingNavigation, setPendingNavigation] = useState<ProductItem | 'NEW' | 'CLOSE' | null>(null);
+  const [showUnsavedModal, setShowUnsavedModal] = useState<boolean>(false);
+  const [studioSearchQuery, setStudioSearchQuery] = useState<string>('');
+  const [studioCategoryFilter, setStudioCategoryFilter] = useState<string>('ALL');
+  const [studioSidebarOpenMobile, setStudioSidebarOpenMobile] = useState<boolean>(false);
+
+  // Compute dirty status for product studio
+  const isProductDirty = useMemo(() => {
+    if (!editingProduct || !initialProductSnapshot) return false;
+    try {
+      return JSON.stringify(editingProduct) !== initialProductSnapshot;
+    } catch {
+      return false;
+    }
+  }, [editingProduct, initialProductSnapshot]);
+  const [editorSubTab, setEditorSubTab] = useState<'basic' | 'images' | 'overview' | 'features' | 'usage' | 'nutrition' | 'faqs' | 'social'>('basic');
   const [isNewProduct, setIsNewProduct] = useState(false);
+
+  // Studio Editor Sub-Tabs horizontal scrolling state
+  const editorTabsRef = useRef<HTMLDivElement>(null);
+  const [canScrollEditorLeft, setCanScrollEditorLeft] = useState(false);
+  const [canScrollEditorRight, setCanScrollEditorRight] = useState(false);
+
+  const checkEditorScroll = useCallback(() => {
+    if (editorTabsRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = editorTabsRef.current;
+      setCanScrollEditorLeft(scrollLeft > 8);
+      setCanScrollEditorRight(scrollLeft < scrollWidth - clientWidth - 8);
+    }
+  }, []);
+
+  const handleScrollEditor = (direction: 'left' | 'right') => {
+    if (editorTabsRef.current) {
+      const offset = direction === 'left' ? -180 : 180;
+      editorTabsRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+      setTimeout(checkEditorScroll, 300);
+    }
+  };
+
+  useEffect(() => {
+    checkEditorScroll();
+    const timer = setTimeout(checkEditorScroll, 200);
+    const handleResize = () => checkEditorScroll();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [checkEditorScroll, editingProduct?.id]);
+
+  // Monitor Tabs horizontal scrolling state
+  const monitorTabsRef = useRef<HTMLDivElement>(null);
+  const [canScrollMonitorLeft, setCanScrollMonitorLeft] = useState(false);
+  const [canScrollMonitorRight, setCanScrollMonitorRight] = useState(false);
+
+  const checkMonitorScroll = useCallback(() => {
+    if (monitorTabsRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = monitorTabsRef.current;
+      setCanScrollMonitorLeft(scrollLeft > 8);
+      setCanScrollMonitorRight(scrollLeft < scrollWidth - clientWidth - 8);
+    }
+  }, []);
+
+  const handleScrollMonitor = (direction: 'left' | 'right') => {
+    if (monitorTabsRef.current) {
+      const offset = direction === 'left' ? -180 : 180;
+      monitorTabsRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+      setTimeout(checkMonitorScroll, 300);
+    }
+  };
+
+  useEffect(() => {
+    checkMonitorScroll();
+    const timer = setTimeout(checkMonitorScroll, 200);
+    const handleResize = () => checkMonitorScroll();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [checkMonitorScroll]);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [newImageUrl, setNewImageUrl] = useState('');
@@ -251,6 +371,7 @@ export default function AdminPage() {
 
   // Stock state
   const [stockMap, setStockMap] = useState<Record<string, StockItem>>({});
+  const [lastStockSync, setLastStockSync] = useState<string | null>(null);
   const [syncingStock, setSyncingStock] = useState(false);
 
   // User Accounts & Customer Portal state
@@ -441,6 +562,9 @@ export default function AdminPage() {
       if (data.items) {
         setStockMap(data.items);
       }
+      if (data.lastBulkSync) {
+        setLastStockSync(data.lastBulkSync);
+      }
     } catch (e) {
       console.error('Failed to load stock info:', e);
     }
@@ -511,7 +635,7 @@ export default function AdminPage() {
   // Trigger live on-demand scan
   const triggerLiveScan = async () => {
     setScanningMonitor(true);
-    showToast('⚡ Running live Amway official scan across sitemaps, prices, and stock...');
+    showToast('Running live Amway official scan across sitemaps, prices, and stock...');
     try {
       const res = await adminFetch('/api/monitor?action=scan', { method: 'POST' });
       const json = await res.json();
@@ -978,16 +1102,24 @@ export default function AdminPage() {
       galleryImages: images,
     };
 
-    setEditingProduct({
+    const preparedProduct: Partial<ProductItem> = {
       ...prod,
       images,
+      socialPosts: prod.socialPosts || (prod.officialDetails as any)?.socialPosts || {
+        instagram: [],
+        youtube: [],
+        linkedin: [],
+      },
       officialDetails: {
         ...officialDetails,
         galleryImages: images,
         ingredientsData: officialDetails.ingredientsData || { preText: '', specificationTable: [] },
         faqs: officialDetails.faqs ? [...officialDetails.faqs] : [],
       },
-    });
+    };
+
+    setEditingProduct(preparedProduct);
+    setInitialProductSnapshot(JSON.stringify(preparedProduct));
   };
 
   // Open Product Editor for New Product
@@ -998,7 +1130,7 @@ export default function AdminPage() {
     const defaultCategory = firstSub ? firstSub.name : 'Protein Powders';
     const defaultCategoryId = firstSub ? firstSub.id : 'category1';
 
-    setEditingProduct({
+    const newProd: Partial<ProductItem> = {
       name: '',
       sku: '',
       category: defaultCategory,
@@ -1011,6 +1143,11 @@ export default function AdminPage() {
       image: 'https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png',
       images: ['https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png'],
       usp: '',
+      socialPosts: {
+        instagram: [],
+        youtube: [],
+        linkedin: [],
+      },
       officialDetails: {
         officialName: '',
         detailsHtml: '',
@@ -1024,7 +1161,10 @@ export default function AdminPage() {
         faqs: [],
         galleryImages: ['https://media.amway.in/sys-master/images/h5d/hf4/9263179530270/EIA.w800.h800.329861ID_1.png'],
       },
-    });
+    };
+
+    setEditingProduct(newProd);
+    setInitialProductSnapshot(JSON.stringify(newProd));
   };
 
   // Quantity Variant Handlers (Grouping)
@@ -1081,17 +1221,65 @@ export default function AdminPage() {
     });
   };
 
+  // Social Media Post Links Handlers
+  const handleAddSocialLink = (platform: 'instagram' | 'youtube' | 'linkedin') => {
+    if (!editingProduct) return;
+    const current = editingProduct.socialPosts || { instagram: [], youtube: [], linkedin: [] };
+    const list = current[platform] ? [...current[platform]!] : [];
+    list.push({ title: '', url: '' });
+    setEditingProduct({
+      ...editingProduct,
+      socialPosts: {
+        ...current,
+        [platform]: list,
+      },
+    });
+  };
+
+  const handleUpdateSocialLink = (
+    platform: 'instagram' | 'youtube' | 'linkedin',
+    index: number,
+    field: 'title' | 'url',
+    value: string
+  ) => {
+    if (!editingProduct) return;
+    const current = editingProduct.socialPosts || { instagram: [], youtube: [], linkedin: [] };
+    const list = current[platform] ? [...current[platform]!] : [];
+    if (!list[index]) return;
+    list[index] = { ...list[index], [field]: value };
+    setEditingProduct({
+      ...editingProduct,
+      socialPosts: {
+        ...current,
+        [platform]: list,
+      },
+    });
+  };
+
+  const handleRemoveSocialLink = (platform: 'instagram' | 'youtube' | 'linkedin', index: number) => {
+    if (!editingProduct) return;
+    const current = editingProduct.socialPosts || { instagram: [], youtube: [], linkedin: [] };
+    const list = current[platform] ? current[platform]!.filter((_, i) => i !== index) : [];
+    setEditingProduct({
+      ...editingProduct,
+      socialPosts: {
+        ...current,
+        [platform]: list,
+      },
+    });
+  };
+
   // Save product (End-to-End Persistence)
-  const handleSaveProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveProduct = async (e?: React.FormEvent): Promise<boolean> => {
+    if (e && e.preventDefault) e.preventDefault();
     if (!editingProduct || !editingProduct.name?.trim()) {
       alert('Product name is required.');
-      return;
+      return false;
     }
 
     if (!editingProduct.sku?.trim()) {
       alert('Product SKU / Item code is required.');
-      return;
+      return false;
     }
 
     setIsSaving(true);
@@ -1110,21 +1298,140 @@ export default function AdminPage() {
       const result = await res.json();
       if (result.success) {
         showToast(isNewProduct ? 'Product created and live in store!' : 'Product updated and live in store!');
-        setEditingProduct(null);
+        setIsNewProduct(false);
+        setEditingProduct(payload);
+        setInitialProductSnapshot(JSON.stringify(payload));
+        // Update local products list immediately for fast UI feedback
+        setProductsList((prev) => {
+          const idx = prev.findIndex((p) => p.sku === payload.sku || p.id === payload.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = payload as ProductItem;
+            return next;
+          } else {
+            return [payload as ProductItem, ...prev];
+          }
+        });
         loadProducts();
+        return true;
       } else {
         alert(result.error || 'Failed to save product');
+        return false;
       }
     } catch (err: any) {
       alert('Error saving product: ' + err.message);
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
+  // Studio Sidebar Filtered Products
+  const studioFilteredProducts = useMemo(() => {
+    return productsList.filter((p) => {
+      const q = studioSearchQuery.toLowerCase().trim();
+      const matchQuery =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q);
+
+      const matchCat =
+        studioCategoryFilter === 'ALL' ||
+        (p.parentCategoryId || '').toLowerCase() === studioCategoryFilter.toLowerCase() ||
+        (p.parentCategory || '').toLowerCase() === studioCategoryFilter.toLowerCase() ||
+        (p.categoryId || '').toLowerCase() === studioCategoryFilter.toLowerCase() ||
+        (p.category || '').toLowerCase() === studioCategoryFilter.toLowerCase();
+
+      return matchQuery && matchCat;
+    });
+  }, [productsList, studioSearchQuery, studioCategoryFilter]);
+
+  // Studio Product Switching with Unsaved Changes Guard
+  const handleRequestSwitchProduct = (target: ProductItem | 'NEW' | 'CLOSE') => {
+    if (!isProductDirty) {
+      if (target === 'CLOSE') {
+        setEditingProduct(null);
+        setInitialProductSnapshot('');
+      } else if (target === 'NEW') {
+        handleAddProductClick();
+      } else if (typeof target === 'object') {
+        handleEditProductClick(target);
+      }
+      return;
+    }
+
+    // If target is same product currently being edited, ignore
+    if (typeof target === 'object' && (editingProduct?.sku === target.sku || editingProduct?.id === target.id)) {
+      return;
+    }
+
+    setPendingNavigation(target);
+    setShowUnsavedModal(true);
+  };
+
+  const handleConfirmSaveAndProceed = async () => {
+    const success = await handleSaveProduct();
+    if (success) {
+      setShowUnsavedModal(false);
+      const target = pendingNavigation;
+      setPendingNavigation(null);
+      if (target === 'CLOSE') {
+        setEditingProduct(null);
+        setInitialProductSnapshot('');
+      } else if (target === 'NEW') {
+        handleAddProductClick();
+      } else if (target && typeof target === 'object') {
+        handleEditProductClick(target);
+      }
+    }
+  };
+
+  const handleConfirmDiscardAndProceed = () => {
+    setShowUnsavedModal(false);
+    const target = pendingNavigation;
+    setPendingNavigation(null);
+    if (target === 'CLOSE') {
+      setEditingProduct(null);
+      setInitialProductSnapshot('');
+    } else if (target === 'NEW') {
+      handleAddProductClick();
+    } else if (target && typeof target === 'object') {
+      handleEditProductClick(target);
+    }
+  };
+
+  const handleDiscardChanges = async () => {
+    const ok = await dialog.confirm(`Discard all unsaved edits for "${editingProduct?.name || editingProduct?.sku}"?`, {
+      title: 'Discard Unsaved Changes',
+      type: 'warning',
+      confirmText: 'Discard Changes',
+      cancelText: 'Keep Editing',
+    });
+    if (!ok) return;
+    if (initialProductSnapshot) {
+      try {
+        const original = JSON.parse(initialProductSnapshot);
+        setEditingProduct(original);
+        showToast('Changes reverted to original.');
+      } catch (err) {
+        console.error('Revert error:', err);
+      }
+    }
+  };
+
   // Delete product
   const handleDeleteProduct = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}" from the catalog? This will immediately remove it from customer view.`)) return;
+    const ok = await dialog.confirm(
+      `Are you sure you want to delete "${name}" from the catalog?\n\nThis will immediately remove it from customer view.`,
+      {
+        title: 'Delete Product from Catalog',
+        type: 'danger',
+        confirmText: 'Delete Product',
+        cancelText: 'Cancel',
+      }
+    );
+    if (!ok) return;
     try {
       const res = await adminFetch('/api/products', {
         method: 'DELETE',
@@ -1367,7 +1674,16 @@ export default function AdminPage() {
   };
 
   const handleDeleteCategory = async (id: string, name: string) => {
-    if (!confirm(`Delete category "${name}"? Products in this category should be reassigned.`)) return;
+    const ok = await dialog.confirm(
+      `Delete category "${name}"?\n\nProducts in this category should be reassigned to avoid orphan items.`,
+      {
+        title: 'Delete Category',
+        type: 'danger',
+        confirmText: 'Delete Category',
+        cancelText: 'Cancel',
+      }
+    );
+    if (!ok) return;
     try {
       const res = await adminFetch('/api/categories', {
         method: 'DELETE',
@@ -1412,7 +1728,13 @@ export default function AdminPage() {
   };
 
   const handleDeleteBanner = async (id: any) => {
-    if (!confirm('Remove this promotional banner?')) return;
+    const ok = await dialog.confirm('Remove this promotional banner from customer view?', {
+      title: 'Remove Banner',
+      type: 'danger',
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
     try {
       const res = await adminFetch('/api/banners', {
         method: 'POST',
@@ -1558,7 +1880,16 @@ export default function AdminPage() {
   };
 
   const handleDeleteUser = async (userId: string, userName: string) => {
-    if (!confirm(`Are you sure you want to delete customer ${userName} (${userId})? This will revoke their portal access.`)) return;
+    const ok = await dialog.confirm(
+      `Are you sure you want to delete customer ${userName} (${userId})?\n\nThis will revoke their portal access immediately.`,
+      {
+        title: 'Delete Customer Account',
+        type: 'danger',
+        confirmText: 'Delete Customer',
+        cancelText: 'Cancel',
+      }
+    );
+    if (!ok) return;
     try {
       const res = await adminFetch('/api/users', {
         method: 'DELETE',
@@ -1634,6 +1965,13 @@ export default function AdminPage() {
         return;
       }
 
+      if (data.order) {
+        setOrders((prev) =>
+          isEditingOrder
+            ? prev.map((o) => (o.id === data.order.id ? data.order : o))
+            : [data.order, ...prev.filter((o) => o.id !== data.order.id)]
+        );
+      }
       showToast(isEditingOrder ? 'Order updated.' : `Order registered: ${data.order.id}`);
       setOrderModalOpen(false);
       loadOrders();
@@ -1643,7 +1981,16 @@ export default function AdminPage() {
   };
 
   const handleDeleteOrder = async (orderId: string) => {
-    if (!confirm(`Delete order consignment ${orderId}?`)) return;
+    const ok = await dialog.confirm(
+      `Delete order consignment ${orderId}?\n\nThis will remove the tracking and order record permanently.`,
+      {
+        title: 'Delete Order Consignment',
+        type: 'danger',
+        confirmText: 'Delete Consignment',
+        cancelText: 'Cancel',
+      }
+    );
+    if (!ok) return;
     try {
       const res = await adminFetch('/api/orders', {
         method: 'DELETE',
@@ -1692,8 +2039,8 @@ export default function AdminPage() {
   if (isCheckingPinSession) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
-        <div className="w-14 h-14 rounded-2xl bg-teal-800 text-white flex items-center justify-center text-2xl animate-pulse shadow-lg shadow-teal-900/40">
-          🔒
+        <div className="w-14 h-14 rounded-2xl bg-teal-800 text-white flex items-center justify-center animate-pulse shadow-lg shadow-teal-900/40">
+          <Lock className="w-7 h-7" />
         </div>
         <p className="text-xs text-slate-400 mt-4 font-bold tracking-wide uppercase">Authenticating Security Credentials...</p>
       </div>
@@ -1716,15 +2063,15 @@ export default function AdminPage() {
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-20 right-4 sm:right-8 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-teal-500/30 text-xs sm:text-sm font-semibold flex items-center gap-2 animate-fadeInOverlay">
-          <span className="text-emerald-400">✓</span>
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Top Admin Header Bar */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
+      <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 shrink-0 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0 shadow-2xs">
             <img
               src="/images/logo.png"
               alt="Logo"
@@ -1734,76 +2081,78 @@ export default function AdminPage() {
               }}
             />
           </div>
-          <div>
+          <div className="shrink-0 select-none">
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-slate-950">N-Square Store Studio</h1>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-100 text-teal-800 uppercase tracking-wider">
+              <h1 className="text-xl sm:text-2xl font-black text-slate-950 whitespace-nowrap tracking-tight shrink-0">
+                N-Square Store Studio
+              </h1>
+              <span className="px-2 py-0.5 rounded-md text-[10px] sm:text-xs font-bold bg-teal-100 text-teal-800 uppercase tracking-wider whitespace-nowrap shrink-0">
                 Admin Studio
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5 whitespace-normal sm:whitespace-nowrap">
               Live product catalog, categories, end-to-end details, and orders control.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap 2xl:justify-end">
+          <button
+            onClick={handleAddProductClick}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Product</span>
+          </button>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-teal-800 bg-white hover:bg-teal-50 border border-teal-200 rounded-xl transition-all shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-teal-800 bg-white hover:bg-teal-50 border border-teal-200 rounded-xl transition-all shadow-2xs whitespace-nowrap"
           >
-            <span>←</span>
-            <span>View Live Customer Store</span>
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Live Store</span>
           </Link>
           <Link
             href="/validation"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl shadow-2xs transition-all"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl shadow-2xs transition-all whitespace-nowrap"
             title="ICMR-NIN 2020 RDA Medical Standards Validation Studio"
           >
-            <span>🔬</span>
-            <span>Medical Validation Hub</span>
+            <Microscope className="w-3.5 h-3.5" />
+            <span>Medical Validation</span>
           </Link>
           <button
             onClick={() => setContactModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition-all cursor-pointer whitespace-nowrap"
           >
-            <span>⚙️</span>
-            <span>Edit Contact Info</span>
+            <Settings className="w-3.5 h-3.5" />
+            <span>Contact Info</span>
           </button>
           <button
             onClick={() => setChangePinModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition-all cursor-pointer whitespace-nowrap"
             title="Change 4-Digit Security PIN"
           >
-            <span>🔒</span>
+            <Lock className="w-3.5 h-3.5" />
             <span>Change PIN</span>
+          </button>
+          <button
+            onClick={handleSyncSupabase}
+            disabled={isSyncingSupabase}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl shadow-2xs transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            title="Sync in-memory catalog with live Supabase database"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSupabase ? 'animate-spin' : ''}`} />
+            <span>{isSyncingSupabase ? 'Syncing...' : 'Sync Supabase'}</span>
           </button>
           <button
             onClick={() => {
               sessionStorage.removeItem('nsquare_admin_token');
               setIsAdminUnlocked(false);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl shadow-2xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl shadow-2xs transition-all cursor-pointer whitespace-nowrap"
             title="Lock Admin Portal"
           >
-            <span>🚪</span>
+            <LogOut className="w-3.5 h-3.5" />
             <span>Lock</span>
-          </button>
-          <button
-            onClick={handleSyncSupabase}
-            disabled={isSyncingSupabase}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl shadow-2xs transition-all cursor-pointer disabled:opacity-50"
-            title="Sync in-memory catalog with live Supabase database"
-          >
-            <span className={isSyncingSupabase ? 'animate-spin' : ''}>🔄</span>
-            <span>{isSyncingSupabase ? 'Syncing...' : 'Sync Supabase'}</span>
-          </button>
-          <button
-            onClick={handleAddProductClick}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 rounded-xl shadow-xs transition-all cursor-pointer"
-          >
-            <span>+</span>
-            <span>Add Product</span>
           </button>
         </div>
       </div>
@@ -1821,12 +2170,12 @@ export default function AdminPage() {
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
             <span
-              className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate ${activeTab === 'products' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
+              className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate ${activeTab === 'products' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
                 }`}
             >
               Live Products
             </span>
-            <span className="text-base sm:text-lg shrink-0">📦</span>
+            <Package className="w-4 h-4 text-teal-500 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -1860,12 +2209,12 @@ export default function AdminPage() {
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
             <span
-              className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate ${activeTab === 'categories' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
+              className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate ${activeTab === 'categories' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
                 }`}
             >
               Categories
             </span>
-            <span className="text-base sm:text-lg shrink-0">📁</span>
+            <Layers className="w-4 h-4 text-teal-500 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -1901,7 +2250,7 @@ export default function AdminPage() {
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
             <span
-              className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate ${activeTab === 'monitor'
+              className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate ${activeTab === 'monitor'
                   ? 'text-rose-400'
                   : metrics.pendingAlertsCount > 0
                     ? 'text-rose-700'
@@ -1910,7 +2259,7 @@ export default function AdminPage() {
             >
               Amway Monitor
             </span>
-            <span className="text-base sm:text-lg shrink-0">🚨</span>
+            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -1961,12 +2310,12 @@ export default function AdminPage() {
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
             <span
-              className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate ${activeTab === 'stock' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
+              className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate ${activeTab === 'stock' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
                 }`}
             >
               Hub Stock
             </span>
-            <span className="text-base sm:text-lg shrink-0">⚡</span>
+            <Zap className="w-4 h-4 text-amber-500 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -1995,10 +2344,10 @@ export default function AdminPage() {
           className="group relative text-left p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl border transition-all duration-200 flex flex-col justify-between cursor-pointer focus:outline-none bg-white hover:bg-slate-50/90 text-slate-800 border-slate-200/90 hover:border-teal-500 shadow-2xs hover:shadow-md"
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
-            <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate text-slate-500 group-hover:text-teal-700">
+            <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate text-slate-500 group-hover:text-teal-700">
               Customers
             </span>
-            <span className="text-base sm:text-lg shrink-0">👥</span>
+            <Users className="w-4 h-4 text-teal-600 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -2033,12 +2382,12 @@ export default function AdminPage() {
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
             <span
-              className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate ${activeTab === 'leads' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
+              className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate ${activeTab === 'leads' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
                 }`}
             >
               Inquiries
             </span>
-            <span className="text-base sm:text-lg shrink-0">💬</span>
+            <MessageSquare className="w-4 h-4 text-emerald-500 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -2072,12 +2421,12 @@ export default function AdminPage() {
         >
           <div className="flex items-center justify-between gap-1 w-full mb-1.5">
             <span
-              className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider truncate ${activeTab === 'banners' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
+              className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-wider truncate ${activeTab === 'banners' ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-700'
                 }`}
             >
               Banners
             </span>
-            <span className="text-base sm:text-lg shrink-0">🖼️</span>
+            <ImageIcon className="w-4 h-4 text-teal-500 shrink-0" />
           </div>
           <div className="space-y-0.5">
             <div className="flex items-baseline gap-1.5">
@@ -2120,9 +2469,9 @@ export default function AdminPage() {
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                 >
-                  ✕
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
@@ -2239,7 +2588,9 @@ export default function AdminPage() {
             <div className="divide-y divide-slate-100">
               {filteredProducts.length === 0 ? (
                 <div className="text-center py-12 px-4 text-slate-500">
-                  <div className="text-3xl mb-2">🔍</div>
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-2">
+                    <Search className="w-6 h-6" />
+                  </div>
                   <h3 className="font-bold text-slate-800 text-sm">No products match your filter</h3>
                   <p className="text-xs text-slate-400 mt-1">Try clearing your search query or selecting All Categories.</p>
                 </div>
@@ -2267,19 +2618,29 @@ export default function AdminPage() {
                             }}
                           />
                           {imgCount > 1 && (
-                            <span className="absolute bottom-0.5 right-0.5 bg-slate-900/80 text-white text-[9px] font-bold px-1 rounded">
+                            <span className="absolute bottom-0.5 right-0.5 bg-slate-900/80 text-white text-[10px] sm:text-xs font-bold px-1 rounded">
                               {imgCount}
                             </span>
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded font-mono">
                               SKU: {p.sku}
                             </span>
                             <span className="text-[10px] text-slate-400 font-medium">
                               Net: {p.weight}
                             </span>
+                            <a
+                              href={`https://www.amway.in/p/${p.sku || p.id}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-700 hover:text-teal-900 hover:underline bg-teal-50 border border-teal-200/80 px-1.5 py-0.5 rounded"
+                              title={`View official product on Amway India (${p.sku || p.id})`}
+                            >
+                              <span>Official Amway Link</span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
                           </div>
                           <h3 className="font-extrabold text-slate-900 text-xs sm:text-sm mt-0.5 truncate" title={p.name}>
                             {p.name}
@@ -2348,7 +2709,17 @@ export default function AdminPage() {
                       </div>
 
                       {/* Actions */}
-                      <div className="lg:col-span-2 lg:text-right w-full flex items-center justify-end gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                      <div className="lg:col-span-2 lg:text-right w-full flex items-center justify-end gap-1.5 sm:gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 flex-wrap">
+                        <a
+                          href={`https://www.amway.in/p/${p.sku || p.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg border border-teal-300 bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 text-[11px] font-bold text-teal-900 transition-all flex items-center gap-1 shadow-2xs"
+                          title={`Open original Amway India official page for ${p.name}`}
+                        >
+                          <span>Amway</span>
+                          <ExternalLink className="w-3 h-3 text-teal-700 shrink-0" />
+                        </a>
                         <Link
                           href={`/product/${p.id}`}
                           target="_blank"
@@ -2483,18 +2854,18 @@ export default function AdminPage() {
                       </button>
                       <button
                         onClick={() => setEditingCategory({ ...parent })}
-                        className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                        className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center"
                         title="Edit Department"
                       >
-                        ✏️
+                        <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       {parent.id !== 'nutritional' && (
                         <button
                           onClick={() => handleDeleteCategory(parent.id, parent.name)}
-                          className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                          className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center"
                           title="Delete Department"
                         >
-                          🗑️
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -2504,7 +2875,9 @@ export default function AdminPage() {
                   <div className="p-4 sm:p-5">
                     {subs.length === 0 ? (
                       <div className="p-8 text-center bg-slate-50/60 rounded-2xl border border-dashed border-slate-200 text-slate-400">
-                        <span className="text-2xl block mb-1">📂</span>
+                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-2">
+                          <Folder className="w-5 h-5" />
+                        </div>
                         <span className="text-xs font-medium">
                           No subcategories defined for {parent.name} yet.
                         </span>
@@ -2549,7 +2922,7 @@ export default function AdminPage() {
                                       <h4 className="font-extrabold text-xs sm:text-sm text-slate-900">
                                         {sub.name}
                                       </h4>
-                                      <span className="text-[9px] text-slate-400 font-mono">
+                                      <span className="text-[10px] sm:text-xs text-slate-400 font-mono">
                                         ID: {sub.id}
                                       </span>
                                     </div>
@@ -2602,7 +2975,7 @@ export default function AdminPage() {
         <div className="space-y-4">
           <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative flex-1 w-full">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Search leads by customer mobile or email..."
@@ -2613,16 +2986,19 @@ export default function AdminPage() {
             </div>
             <button
               onClick={loadLeads}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-colors cursor-pointer shrink-0"
+              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              🔄 Refresh Leads
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh Leads</span>
             </button>
           </div>
 
           <div className="space-y-3">
             {leads.length === 0 ? (
               <div className="bg-white rounded-2xl p-12 text-center border border-slate-200 text-slate-500">
-                <div className="text-3xl mb-2">📬</div>
+                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-2">
+                  <Mail className="w-6 h-6" />
+                </div>
                 <h3 className="font-bold text-slate-800 text-sm">No customer order inquiries yet</h3>
                 <p className="text-xs text-slate-400 mt-1">Customer checkouts initiated via WhatsApp will appear here.</p>
               </div>
@@ -2644,12 +3020,14 @@ export default function AdminPage() {
                         <span className="font-extrabold text-slate-900 text-sm sm:text-base">
                           {lead.name || 'Customer'}
                         </span>
-                        <span className="text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-lg">
-                          📱 {lead.mobile}
+                        <span className="text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-lg inline-flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-teal-700 shrink-0" />
+                          <span>{lead.mobile}</span>
                         </span>
                         {lead.email && (
-                          <span className="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
-                            ✉️ {lead.email}
+                          <span className="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg inline-flex items-center gap-1">
+                            <Mail className="w-3 h-3 text-slate-500 shrink-0" />
+                            <span>{lead.email}</span>
                           </span>
                         )}
                         <span className="text-[11px] text-slate-400 ml-auto">
@@ -2692,7 +3070,7 @@ export default function AdminPage() {
                         rel="noopener noreferrer"
                         className="w-full text-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5"
                       >
-                        <span>💬</span>
+                        <MessageSquare className="w-3.5 h-3.5" />
                         <span>Reply on WhatsApp</span>
                       </a>
 
@@ -2700,7 +3078,7 @@ export default function AdminPage() {
                         onClick={() => handleConvertLeadToUser(lead)}
                         className="w-full text-center px-4 py-2 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <span>✨</span>
+                        <Sparkles className="w-3.5 h-3.5" />
                         <span>Create Customer Account</span>
                       </button>
                     </div>
@@ -2733,7 +3111,9 @@ export default function AdminPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {banners.length === 0 ? (
               <div className="col-span-full bg-white rounded-2xl p-12 text-center border border-slate-200 text-slate-400">
-                <div className="text-3xl mb-2">🖼️</div>
+                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-2">
+                  <ImageIcon className="w-6 h-6" />
+                </div>
                 <h3 className="font-bold text-slate-700 text-sm">No carousel banners active</h3>
                 <p className="text-xs text-slate-400 mt-1">Click "Upload New Banner" to add an image banner.</p>
               </div>
@@ -2769,7 +3149,15 @@ export default function AdminPage() {
         <div className="space-y-4">
           <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900">Regional Warehouse Stock Health</h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">Regional Warehouse Stock Health</h2>
+                {lastStockSync && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
+                    <span>Last Verified: {new Date(lastStockSync).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} at {new Date(lastStockSync).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Real-time stock availability indicators checked against regional fulfillment centers.
               </p>
@@ -2791,7 +3179,17 @@ export default function AdminPage() {
               disabled={syncingStock}
               className="px-4 py-2.5 bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 shrink-0"
             >
-              <span>{syncingStock ? '⏳ Syncing...' : '🔄 Run On-Demand Warehouse Sync'}</span>
+              {syncingStock ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Syncing...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Run On-Demand Warehouse Sync</span>
+                </>
+              )}
             </button>
           </div>
 
@@ -2839,14 +3237,17 @@ export default function AdminPage() {
                         <span>{label}</span>
                       </span>
                     </div>
-                    <div className="sm:col-span-2 sm:text-right text-slate-400 text-[11px] w-full flex justify-between sm:justify-end">
-                      <span className="sm:hidden font-medium">Sync:</span>
-                      <span>
+                    <div className="sm:col-span-2 sm:text-right text-slate-500 text-[11px] w-full flex justify-between sm:justify-end">
+                      <span className="sm:hidden font-medium">Verified:</span>
+                      <span className="font-medium text-slate-700">
                         {stockItem?.lastUpdated
-                          ? new Date(stockItem.lastUpdated).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
+                          ? `${new Date(stockItem.lastUpdated).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}, ${new Date(stockItem.lastUpdated).toLocaleTimeString('en-IN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}`
                           : 'Cached'}
                       </span>
                     </div>
@@ -2956,7 +3357,7 @@ export default function AdminPage() {
               <div className="text-[10px] uppercase font-bold text-slate-400">Last Scanned</div>
               <div className="font-bold text-slate-800 mt-0.5 truncate">
                 {monitorData?.lastScanTimestamp
-                  ? new Date(monitorData.lastScanTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  ? `${new Date(monitorData.lastScanTimestamp).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}, ${new Date(monitorData.lastScanTimestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
                   : 'Pending first run'}
               </div>
             </div>
@@ -2964,7 +3365,7 @@ export default function AdminPage() {
               <div className="text-[10px] uppercase font-bold text-slate-400">Next Scheduled Scan</div>
               <div className="font-bold text-teal-700 mt-0.5 truncate">
                 {monitorData?.nextScanTimestamp
-                  ? new Date(monitorData.nextScanTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  ? `${new Date(monitorData.nextScanTimestamp).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}, ${new Date(monitorData.nextScanTimestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
                   : 'Automated in background'}
               </div>
             </div>
@@ -2989,7 +3390,7 @@ export default function AdminPage() {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">New Amway Products</span>
                 <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center text-sm font-bold">
-                  🌟
+                  <Sparkles className="w-4 h-4 text-teal-700" />
                 </span>
               </div>
               <div className="space-y-1">
@@ -3010,7 +3411,7 @@ export default function AdminPage() {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Price Discrepancies</span>
                 <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center text-sm font-bold">
-                  💰
+                  <IndianRupee className="w-4 h-4 text-amber-700" />
                 </span>
               </div>
               <div className="space-y-1">
@@ -3036,7 +3437,7 @@ export default function AdminPage() {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Hub Unavailability</span>
                 <span className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center text-sm font-bold">
-                  ⚠️
+                  <AlertTriangle className="w-4 h-4 text-rose-700" />
                 </span>
               </div>
               <div className="space-y-1">
@@ -3062,7 +3463,7 @@ export default function AdminPage() {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Catalog Health</span>
                 <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center text-sm font-bold">
-                  🛡️
+                  <Shield className="w-4 h-4 text-emerald-700" />
                 </span>
               </div>
               <div className="space-y-1">
@@ -3075,67 +3476,114 @@ export default function AdminPage() {
                   {productsList.length} store items monitored in real-time
                 </div>
               </div>
-              <div className="mt-3 text-[11px] font-semibold text-emerald-800">
-                ✓ Continuous background polling
+              <div className="mt-3 text-[11px] font-semibold text-emerald-800 inline-flex items-center gap-1">
+                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Continuous background polling</span>
               </div>
             </div>
           </div>
 
-          {/* Interactive Alert Filter Bar */}
+          {/* Interactive Alert Filter Bar with Scroll Arrows */}
           <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto touch-scroll no-scrollbar pb-1 md:pb-0">
-              <button
-                onClick={() => setMonitorTabFilter('NEW_PRODUCT')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${monitorTabFilter === 'NEW_PRODUCT'
-                    ? 'bg-teal-900 text-white shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-              >
-                <span>🌟 New Products</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-teal-100 text-teal-900">
-                  {metrics.newProductsAlertsCount}
-                </span>
-              </button>
+            <div className="relative flex items-center flex-1 min-w-0">
+              {canScrollMonitorLeft && (
+                <button
+                  type="button"
+                  onClick={() => handleScrollMonitor('left')}
+                  className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0"
+                  title="Scroll tabs left"
+                  aria-label="Scroll tabs left"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
 
-              <button
-                onClick={() => setMonitorTabFilter('PRICE_CHANGE')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${monitorTabFilter === 'PRICE_CHANGE'
-                    ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
+              <div
+                ref={monitorTabsRef}
+                onScroll={checkMonitorScroll}
+                className="flex-1 flex items-center gap-1.5 overflow-x-auto touch-scroll no-scrollbar scroll-smooth pb-1 md:pb-0"
               >
-                <span>💰 Price Changes</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">
-                  {metrics.priceAlertsCount}
-                </span>
-              </button>
+                <button
+                  onClick={() => {
+                    setMonitorTabFilter('NEW_PRODUCT');
+                    setTimeout(checkMonitorScroll, 100);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${monitorTabFilter === 'NEW_PRODUCT'
+                      ? 'bg-teal-900 text-white shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>New Products</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-teal-100 text-teal-900">
+                    {metrics.newProductsAlertsCount}
+                  </span>
+                </button>
 
-              <button
-                onClick={() => setMonitorTabFilter('STOCK_UNAVAILABLE')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${monitorTabFilter === 'STOCK_UNAVAILABLE'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-              >
-                <span>⚠️ Stock Alerts</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-100 text-rose-900">
-                  {metrics.stockAlertsCount}
-                </span>
-              </button>
+                <button
+                  onClick={() => {
+                    setMonitorTabFilter('PRICE_CHANGE');
+                    setTimeout(checkMonitorScroll, 100);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${monitorTabFilter === 'PRICE_CHANGE'
+                      ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                >
+                  <IndianRupee className="w-3.5 h-3.5 shrink-0" />
+                  <span>Price Changes</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">
+                    {metrics.priceAlertsCount}
+                  </span>
+                </button>
 
-              <button
-                onClick={() => setMonitorTabFilter('RESOLVED')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${monitorTabFilter === 'RESOLVED'
-                    ? 'bg-slate-800 text-white shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-500'
-                  }`}
-              >
-                ✓ Resolved History
-              </button>
+                <button
+                  onClick={() => {
+                    setMonitorTabFilter('STOCK_UNAVAILABLE');
+                    setTimeout(checkMonitorScroll, 100);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${monitorTabFilter === 'STOCK_UNAVAILABLE'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Stock Alerts</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-100 text-rose-900">
+                    {metrics.stockAlertsCount}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setMonitorTabFilter('RESOLVED');
+                    setTimeout(checkMonitorScroll, 100);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${monitorTabFilter === 'RESOLVED'
+                      ? 'bg-slate-800 text-white shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-500'
+                    }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Resolved History</span>
+                </button>
+              </div>
+
+              {canScrollMonitorRight && (
+                <button
+                  type="button"
+                  onClick={() => handleScrollMonitor('right')}
+                  className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0 animate-pulse"
+                  title="Scroll tabs right"
+                  aria-label="Scroll tabs right"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="relative md:w-72">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Filter alerts by SKU or Name..."
@@ -3151,7 +3599,8 @@ export default function AdminPage() {
             <div className="bg-white rounded-2xl p-3 sm:px-4 border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>📦 Stock Filter:</span>
+                  <Package className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Stock Filter:</span>
                 </span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <button
@@ -3184,6 +3633,19 @@ export default function AdminPage() {
                     <span>Out of Stock ({newProductStockCounts.outOfStock})</span>
                   </button>
                 </div>
+
+                {metrics.newProductsAlertsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleApplyAllAlerts('NEW_PRODUCT')}
+                    disabled={scanningMonitor}
+                    className="px-3.5 py-1 rounded-xl bg-teal-800 hover:bg-teal-900 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ml-2"
+                    title="Import all detected official products to store catalog"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Import All New to Catalog ({metrics.newProductsAlertsCount})</span>
+                  </button>
+                )}
               </div>
 
               <div className="text-xs text-slate-500 font-medium">
@@ -3198,8 +3660,8 @@ export default function AdminPage() {
           <div>
             {filteredAlerts.length === 0 ? (
               <div className="bg-white rounded-3xl p-8 sm:p-12 border border-slate-200 text-center space-y-3">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-2xl mx-auto shadow-2xs">
-                  ✨
+                <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto shadow-2xs">
+                  <CheckCircle2 className="w-7 h-7 text-emerald-600" />
                 </div>
                 <h3 className="font-extrabold text-slate-900 text-base">
                   {monitorTabFilter === 'RESOLVED'
@@ -3244,7 +3706,7 @@ export default function AdminPage() {
                         <div className="w-full flex items-center justify-between gap-1 p-2.5 sm:p-3.5 pb-1">
                           {/* Stock Availability Pill */}
                           <span
-                            className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold ${!inStock
+                            className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold ${!inStock
                                 ? 'bg-rose-50 text-rose-800 border border-rose-200'
                                 : alert.details.stockLevel !== null && alert.details.stockLevel !== undefined && alert.details.stockLevel < 50
                                   ? 'bg-amber-50 text-amber-900 border border-amber-200'
@@ -3262,8 +3724,9 @@ export default function AdminPage() {
                             <span>{alert.details.stockLabel || (inStock ? 'In Stock' : 'Out of Stock')}</span>
                           </span>
 
-                          <span className="text-[9px] sm:text-[10px] font-extrabold text-teal-800 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full">
-                            ✨ New
+                          <span className="text-[10px] sm:text-xs font-extrabold text-teal-800 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                            <Sparkles className="w-2.5 h-2.5 text-teal-700" />
+                            <span>New</span>
                           </span>
                         </div>
 
@@ -3287,10 +3750,10 @@ export default function AdminPage() {
                         <div>
                           {/* Category & Weight Tags */}
                           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                            <span className="text-[9px] sm:text-[10px] font-bold text-teal-800 uppercase tracking-wider bg-teal-50 px-2 py-0.5 rounded-md truncate max-w-[130px] sm:max-w-[150px]">
+                            <span className="text-[10px] sm:text-xs font-bold text-teal-800 uppercase tracking-wider bg-teal-50 px-2 py-0.5 rounded-md truncate max-w-[130px] sm:max-w-[150px]">
                               {alert.category || 'Nutritional'}
                             </span>
-                            <span className="text-[9px] sm:text-[10px] text-slate-500 font-semibold flex-shrink-0">
+                            <span className="text-[10px] sm:text-xs text-slate-500 font-semibold flex-shrink-0">
                               {alert.details.size || 'Standard'}
                             </span>
                           </div>
@@ -3308,8 +3771,8 @@ export default function AdminPage() {
                           </div>
 
                           {/* Genuine Amway Fulfillment Line */}
-                          <div className="flex items-center gap-1.5 text-[9px] sm:text-[10px] text-slate-500 mb-2.5 font-medium">
-                            <span className="shrink-0">🛡️</span>
+                          <div className="flex items-center gap-1.5 text-[10px] sm:text-xs text-slate-500 mb-2.5 font-medium">
+                            <Shield className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                             <span className="truncate">Official Live Product on Amway Store</span>
                           </div>
                         </div>
@@ -3318,7 +3781,7 @@ export default function AdminPage() {
                         <div className="pt-2.5 pb-3 sm:pb-4 border-t border-slate-100">
                           <div className="flex items-baseline justify-between mb-2">
                             <div>
-                              <div className="text-[9px] sm:text-[10px] text-slate-400 font-medium">Selling Price</div>
+                              <div className="text-[10px] sm:text-xs text-slate-400 font-medium">Selling Price</div>
                               <div className="flex items-baseline gap-1.5 sm:gap-2">
                                 <span className="text-sm sm:text-base font-extrabold text-teal-900">
                                   ₹{price.toLocaleString('en-IN')}
@@ -3331,36 +3794,50 @@ export default function AdminPage() {
                               </div>
                             </div>
                             {savings > 0 && (
-                              <span className="text-[9px] sm:text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 sm:px-2 py-0.5 rounded-md whitespace-nowrap">
+                              <span className="text-[10px] sm:text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 sm:px-2 py-0.5 rounded-md whitespace-nowrap">
                                 Save ₹{savings.toLocaleString('en-IN')}
                               </span>
                             )}
                           </div>
 
                           {/* Action Buttons Grid */}
-                          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
-                            <a
-                              href={alert.details.officialUrl || `https://www.amway.in/nutrilite/p/${alert.sku}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="w-full text-center py-2 px-1 text-[11px] sm:text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-xl transition-colors border border-teal-200 min-h-[38px] flex items-center justify-center gap-1"
-                            >
-                              <span>Official Page</span>
-                              <span>↗</span>
-                            </a>
-
-                            {alert.status === 'PENDING' ? (
+                          <div className="space-y-1.5">
+                            {alert.status === 'PENDING' && (
                               <button
-                                onClick={() => handleDismissAlert(alert.id)}
-                                className="w-full py-2 px-1 text-[11px] sm:text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer min-h-[38px] flex items-center justify-center gap-1"
+                                onClick={() => handleApplyAlert(alert.id)}
+                                disabled={scanningMonitor}
+                                className="w-full py-2 px-2 text-xs font-black text-white bg-teal-800 hover:bg-teal-900 rounded-xl transition-all cursor-pointer min-h-[38px] flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98]"
                               >
-                                ✕ Dismiss
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>+ Add to Catalog</span>
                               </button>
-                            ) : (
-                              <span className="w-full py-2 px-1 text-[11px] sm:text-xs font-bold text-slate-400 bg-slate-50 rounded-xl min-h-[38px] flex items-center justify-center">
-                                {alert.status}
-                              </span>
                             )}
+
+                            <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+                              <a
+                                href={alert.details.officialUrl || `https://www.amway.in/p/${alert.sku}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-full text-center py-2 px-1 text-[11px] sm:text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-xl transition-colors border border-teal-200 min-h-[36px] flex items-center justify-center gap-1"
+                              >
+                                <span>Official Page</span>
+                                <span>↗</span>
+                              </a>
+
+                              {alert.status === 'PENDING' ? (
+                                <button
+                                  onClick={() => handleDismissAlert(alert.id)}
+                                  className="w-full py-2 px-1 text-[11px] sm:text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer min-h-[36px] flex items-center justify-center gap-1"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Dismiss</span>
+                                </button>
+                              ) : (
+                                <span className="w-full py-2 px-1 text-[11px] sm:text-xs font-bold text-emerald-800 bg-emerald-50 rounded-xl min-h-[36px] flex items-center justify-center border border-emerald-200">
+                                  ✓ In Catalog
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -3391,14 +3868,29 @@ export default function AdminPage() {
                       <div className="space-y-2 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${isStock
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase inline-flex items-center gap-1 ${isStock
                                 ? 'bg-rose-100 text-rose-800'
                                 : isPrice
                                   ? 'bg-amber-100 text-amber-900'
                                   : 'bg-teal-100 text-teal-900'
                               }`}
                           >
-                            {isStock ? '⚠️ Stock Issue' : isPrice ? '💰 Price Change' : '🌟 New Product'}
+                            {isStock ? (
+                              <>
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                                <span>Stock Issue</span>
+                              </>
+                            ) : isPrice ? (
+                              <>
+                                <IndianRupee className="w-3 h-3 shrink-0" />
+                                <span>Price Change</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3 h-3 shrink-0" />
+                                <span>New Product</span>
+                              </>
+                            )}
                           </span>
                           <span className="font-mono text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md">
                             {alert.sku}
@@ -3412,7 +3904,7 @@ export default function AdminPage() {
                             {new Date(alert.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                           {!isPending && (
-                            <span className="px-2 py-0.2 rounded-full text-[9px] font-bold bg-slate-100 text-slate-600">
+                            <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
                               {alert.status}
                             </span>
                           )}
@@ -3428,9 +3920,13 @@ export default function AdminPage() {
                             <div>
                               <span className="text-[10px] text-slate-400 uppercase font-bold block">Selling Price</span>
                               <div className="flex items-center gap-1.5 font-bold">
-                                <span className="text-slate-400 line-through">₹{alert.details.oldPrice}</span>
-                                <span className="text-slate-400">➔</span>
-                                <span className="text-teal-900 font-black">₹{alert.details.newPrice}</span>
+                                <span className="text-slate-400 line-through">
+                                  ₹{typeof alert.details.oldPrice === 'number' ? alert.details.oldPrice.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : alert.details.oldPrice}
+                                </span>
+                                <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="text-teal-900 font-black">
+                                  ₹{typeof alert.details.newPrice === 'number' ? alert.details.newPrice.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : alert.details.newPrice}
+                                </span>
                                 {alert.details.priceDiff !== undefined && (
                                   <span
                                     className={`text-[10px] px-1.5 py-0.2 rounded font-black ${alert.details.priceDiff > 0
@@ -3438,7 +3934,9 @@ export default function AdminPage() {
                                         : 'bg-emerald-100 text-emerald-800'
                                       }`}
                                   >
-                                    {alert.details.priceDiff > 0 ? `+₹${alert.details.priceDiff}` : `-₹${Math.abs(alert.details.priceDiff)}`}
+                                    {alert.details.priceDiff > 0
+                                      ? `+₹${(Math.round(alert.details.priceDiff * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                                      : `-₹${(Math.round(Math.abs(alert.details.priceDiff) * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}
                                   </span>
                                 )}
                               </div>
@@ -3448,9 +3946,13 @@ export default function AdminPage() {
                               <div>
                                 <span className="text-[10px] text-slate-400 uppercase font-bold block">MRP</span>
                                 <div className="flex items-center gap-1.5 font-bold">
-                                  <span className="text-slate-400 line-through">₹{alert.details.oldMrp}</span>
-                                  <span className="text-slate-400">➔</span>
-                                  <span className="text-slate-800">₹{alert.details.newMrp}</span>
+                                  <span className="text-slate-400 line-through">
+                                    ₹{typeof alert.details.oldMrp === 'number' ? alert.details.oldMrp.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : alert.details.oldMrp}
+                                  </span>
+                                  <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span className="text-slate-800">
+                                    ₹{typeof alert.details.newMrp === 'number' ? alert.details.newMrp.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : alert.details.newMrp}
+                                  </span>
                                 </div>
                               </div>
                             )}
@@ -3459,7 +3961,7 @@ export default function AdminPage() {
 
                         {isStock && (
                           <div className="bg-rose-50/50 rounded-xl p-3 border border-rose-200 text-xs flex items-center gap-3">
-                            <span className="text-lg">📦</span>
+                            <Package className="w-5 h-5 text-rose-700 shrink-0" />
                             <div>
                               <div className="font-bold text-rose-900">
                                 Warehouse Status: {alert.details.currentStockStatus} ({alert.details.stockLabel || 'Out of Stock'})
@@ -3538,7 +4040,11 @@ export default function AdminPage() {
                                     : 'bg-amber-600 hover:bg-amber-700'
                                   }`}
                               >
-                                <span>{applyingAlertId === alert.id ? '⏳' : '✓'}</span>
+                                {applyingAlertId === alert.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
                                 <span>
                                   {isPrice
                                     ? `Update Price to ₹${alert.details.newPrice}`
@@ -3557,7 +4063,7 @@ export default function AdminPage() {
                         )}
 
                         <a
-                          href={alert.details.officialUrl || `https://www.amway.in/nutrilite/p/${alert.sku}`}
+                          href={alert.details.officialUrl || `https://www.amway.in/p/${alert.sku}`}
                           target="_blank"
                           rel="noreferrer"
                           className="text-[11px] font-bold text-teal-700 hover:text-teal-900 hover:underline flex items-center gap-1"
@@ -3651,10 +4157,20 @@ export default function AdminPage() {
                       <button
                         onClick={() => handleVerifyProductLive(p.sku)}
                         disabled={isVerifying}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-teal-50 hover:text-teal-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors cursor-pointer"
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-teal-50 hover:text-teal-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed flex items-center gap-1"
                         title="Check live price and stock on Amway official website"
                       >
-                        {isVerifying ? '⏳ Checking...' : '⚡ Check Live'}
+                        {isVerifying ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin text-teal-700" />
+                            <span>Checking...</span>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <Zap className="w-3 h-3 text-amber-500" />
+                            <span>Check Live</span>
+                          </span>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -3673,7 +4189,7 @@ export default function AdminPage() {
           <div className="bg-gradient-to-r from-teal-900 via-slate-900 to-emerald-950 text-white rounded-3xl p-5 sm:p-6 border border-teal-700/50 shadow-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="text-xl">👥</span>
+                <Users className="w-6 h-6 text-teal-300 shrink-0" />
                 <h3 className="text-base sm:text-lg font-black">Dedicated Full-Screen Customer Management Studio</h3>
               </div>
               <p className="text-xs text-teal-200">
@@ -3710,103 +4226,505 @@ export default function AdminPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* END-TO-END PRODUCT EDIT / CREATE MODAL */}
+      {/* FULL-SCREEN DEDICATED PRODUCT EDITOR STUDIO WITH LIVE CATALOG NAVIGATOR */}
       {/* ========================================================================= */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 overflow-y-auto touch-scroll flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-900/60 backdrop-blur-sm animate-fadeInOverlay">
-          <div className="bg-white rounded-3xl w-full max-w-4xl border border-slate-200 shadow-2xl overflow-hidden animate-drawerSlideIn flex flex-col max-h-[92vh]">
-            {/* Modal Header */}
-            <div className="p-4 sm:p-5 bg-gradient-to-r from-teal-900 to-emerald-900 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xl">{isNewProduct ? '✨' : '✏️'}</span>
-                <div>
-                  <h3 className="font-extrabold text-base sm:text-lg">
-                    {isNewProduct ? 'Add New Product' : `Edit Product: ${editingProduct.name || editingProduct.sku}`}
-                  </h3>
-                  <p className="text-xs text-teal-200">
-                    End-to-end control: Pricing, Image order, Overview, Features, Usage, Nutrition &amp; FAQs.
-                  </p>
+        <div className="fixed inset-0 z-50 bg-slate-900 flex flex-col h-screen w-screen overflow-hidden select-text animate-fadeInOverlay">
+          {/* Top Header Bar */}
+          <header className="h-16 bg-slate-950 border-b border-slate-800 text-white flex items-center justify-between px-3 sm:px-6 shrink-0 z-20 gap-2">
+            {/* Left: Back to Admin, Status Badge, Product Title */}
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => handleRequestSwitchProduct('CLOSE')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-bold transition-all border border-slate-700 cursor-pointer shrink-0"
+                title="Exit Product Studio & Return to Admin Dashboard"
+              >
+                <span>←</span>
+                <span className="hidden sm:inline">Exit Studio</span>
+              </button>
+
+              <div className="h-5 w-px bg-slate-800 shrink-0" />
+
+              <div className="flex items-center gap-2 min-w-0">
+                {isNewProduct ? (
+                  <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
+                ) : (
+                  <Edit2 className="w-4 h-4 text-teal-400 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xs sm:text-sm md:text-base font-extrabold text-white truncate max-w-[180px] sm:max-w-xs md:max-w-md">
+                      {isNewProduct ? 'Create New Catalog Item' : (editingProduct.name || editingProduct.sku)}
+                    </h2>
+                    {isProductDirty ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0 animate-pulse">
+                        ● Unsaved Changes
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0 inline-flex items-center gap-1">
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span>All Saved</span>
+                      </span>
+                    )}
+                  </div>
+                  {!isNewProduct && editingProduct.sku && (
+                    <p className="text-[11px] text-slate-400 font-mono truncate hidden sm:block">
+                      SKU: {editingProduct.sku} {editingProduct.category ? `• ${editingProduct.category}` : ''}
+                    </p>
+                  )}
                 </div>
               </div>
-              <button
-                onClick={() => setEditingProduct(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-sm transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
             </div>
 
-            {/* Sub-Tab Navigation Bar */}
-            <div className="bg-slate-100 border-b border-slate-200 px-4 pt-2 flex items-center gap-1.5 overflow-x-auto touch-scroll no-scrollbar shrink-0">
+            {/* Right: Quick Links, Discard & Save CTA */}
+            <div className="flex items-center gap-2 shrink-0">
+              {!isNewProduct && editingProduct.sku && (
+                <>
+                  <a
+                    href={`https://www.amway.in/p/${editingProduct.sku}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-950/80 hover:bg-teal-900 border border-teal-700 text-teal-300 text-xs font-bold transition-colors"
+                    title="Open original official Amway India store page"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Amway Official</span>
+                  </a>
+                  <Link
+                    href={`/product/${editingProduct.id || editingProduct.sku}`}
+                    target="_blank"
+                    className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-bold transition-colors"
+                    title="Open customer view in new tab"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Customer View</span>
+                  </Link>
+                </>
+              )}
+
+              {isProductDirty && (
+                <button
+                  type="button"
+                  onClick={handleDiscardChanges}
+                  className="hidden sm:inline-flex px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-rose-950/40 hover:border-rose-700 hover:text-rose-300 text-xs font-bold text-slate-300 transition-colors cursor-pointer"
+                >
+                  Discard
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => setEditorSubTab('basic')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${editorSubTab === 'basic' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                onClick={() => handleSaveProduct()}
+                disabled={isSaving}
+                className="px-4 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white text-xs font-extrabold transition-all shadow-md cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
               >
-                🏷️ Basic &amp; Pricing
+                {isSaving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Changes</span>
+                  </>
+                )}
               </button>
+
               <button
                 type="button"
-                onClick={() => setEditorSubTab('images')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 ${editorSubTab === 'images' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                onClick={() => handleRequestSwitchProduct('CLOSE')}
+                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer ml-1"
+                title="Close Studio"
               >
-                <span>🖼️ Images &amp; Order</span>
-                <span className="bg-teal-100 text-teal-800 text-[10px] px-1.5 py-0.2 rounded-full">
-                  {editingProduct.images?.length || 1}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorSubTab('overview')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${editorSubTab === 'overview' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-              >
-                📄 Overview
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorSubTab('features')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${editorSubTab === 'features' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-              >
-                ✨ Features &amp; Benefits
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorSubTab('usage')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${editorSubTab === 'usage' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-              >
-                🥄 Usage &amp; Dosage
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorSubTab('nutrition')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${editorSubTab === 'nutrition' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-              >
-                🧪 Nutrition Facts
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorSubTab('faqs')}
-                className={`px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 ${editorSubTab === 'faqs' ? 'bg-white text-teal-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-              >
-                <span>❓ FAQs</span>
-                <span className="bg-teal-100 text-teal-800 text-[10px] px-1.5 py-0.2 rounded-full">
-                  {editingProduct.officialDetails?.faqs?.length || 0}
-                </span>
+                <X className="w-4 h-4" />
               </button>
             </div>
+          </header>
 
-            {/* Modal Body / Sub-Tab Forms */}
-            <form onSubmit={handleSaveProduct} className="p-4 sm:p-6 overflow-y-auto touch-scroll flex-1 space-y-4">
+          {/* Main Studio Body: 2 Columns */}
+          <div className="flex-1 flex overflow-hidden relative">
+            {/* Left Sidebar: Live Catalog Navigator */}
+            <aside
+              className={`${
+                studioSidebarOpenMobile ? 'translate-x-0' : '-translate-x-full'
+              } lg:translate-x-0 transition-transform duration-200 ease-in-out absolute lg:static inset-y-0 left-0 z-30 w-80 sm:w-88 md:w-96 bg-white border-r border-slate-200 flex flex-col h-full shrink-0 shadow-xl lg:shadow-none`}
+            >
+              {/* Sidebar Header: Title, Search, Category Selector, Add New */}
+              <div className="p-3.5 border-b border-slate-200 bg-slate-50/80 space-y-2.5 shrink-0">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Package className="w-4 h-4 text-teal-800" />
+                    <h3 className="font-extrabold text-xs uppercase tracking-wider text-slate-800">
+                      Catalog Navigator ({studioFilteredProducts.length})
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleRequestSwitchProduct('NEW')}
+                      className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
+                      title="Create brand new product"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>New</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStudioSidebarOpenMobile(false)}
+                      className="lg:hidden p-1 rounded-lg hover:bg-slate-200 text-slate-600"
+                      title="Close drawer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search Bar */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={studioSearchQuery}
+                    onChange={(e) => setStudioSearchQuery(e.target.value)}
+                    placeholder="Search by name, SKU, category..."
+                    className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 text-slate-900 placeholder:text-slate-400"
+                  />
+                  {studioSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setStudioSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Category Filter */}
+                <select
+                  value={studioCategoryFilter}
+                  onChange={(e) => setStudioCategoryFilter(e.target.value)}
+                  className="w-full py-1 px-2.5 text-[11px] font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
+                  <option value="ALL">All Categories ({productsList.length})</option>
+                  <option value="nutritional">Nutritional</option>
+                  <option value="beauty">Beauty &amp; Personal Care</option>
+                  <option value="home-living">Home &amp; Living</option>
+                  <option value="others">Others</option>
+                </select>
+              </div>
+
+              {/* Scrollable Products List */}
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 touch-scroll">
+                {/* Draft New Item Card */}
+                {isNewProduct && (
+                  <div className="p-3 bg-teal-50 border-l-4 border-teal-600 flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-teal-100 flex items-center justify-center text-teal-800 font-bold shrink-0">
+                      <Sparkles className="w-5 h-5 text-teal-800" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-teal-950 truncate">
+                          [New Product Draft]
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-teal-200 text-teal-900 font-bold">
+                          Draft
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-teal-700 font-mono truncate">
+                        {editingProduct.sku || 'No SKU yet'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {studioFilteredProducts.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400 text-xs">
+                    No products match &quot;{studioSearchQuery}&quot;
+                  </div>
+                ) : (
+                  studioFilteredProducts.map((p) => {
+                    const isSelected = !isNewProduct && (editingProduct.id === p.id || editingProduct.sku === p.sku);
+                    const prodImage = p.images && p.images.length > 0 ? p.images[0] : p.image || '/images/logo.png';
+                    const isCurrentDirty = isSelected && isProductDirty;
+                    const stockItem = stockMap[p.sku] || stockMap[p.id];
+                    const isOutOfStock = stockItem?.status === 'OUT_OF_STOCK';
+
+                    return (
+                      <button
+                        key={p.sku || p.id}
+                        type="button"
+                        onClick={() => {
+                          handleRequestSwitchProduct(p);
+                          setStudioSidebarOpenMobile(false);
+                        }}
+                        className={`w-full p-2.5 sm:p-3 text-left flex items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer group ${
+                          isSelected
+                            ? 'bg-teal-50 border-l-4 border-teal-600 shadow-2xs'
+                            : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        {/* Thumbnail */}
+                        <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 p-0.5 shrink-0 flex items-center justify-center overflow-hidden">
+                          <img
+                            src={prodImage}
+                            alt=""
+                            className="w-full h-full object-contain"
+                            loading="lazy"
+                            onError={(e: any) => {
+                              e.target.src = '/images/logo.png';
+                            }}
+                          />
+                        </div>
+
+                        {/* Title & Info */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`text-xs truncate ${
+                                isSelected ? 'font-black text-teal-950' : 'font-bold text-slate-900 group-hover:text-teal-700'
+                              }`}
+                              title={p.name}
+                            >
+                              {p.name}
+                            </span>
+                            {isCurrentDirty && (
+                              <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" title="Unsaved changes" />
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between mt-1 text-[11px]">
+                            <span className="font-mono text-slate-500 text-[10px] truncate max-w-[120px]">
+                              {p.sku}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-bold text-slate-900">
+                                ₹{p.price.toLocaleString('en-IN')}
+                              </span>
+                              {isOutOfStock ? (
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" title="Out of Stock" />
+                              ) : (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="In Stock" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </aside>
+
+            {/* Mobile backdrop for sidebar */}
+            {studioSidebarOpenMobile && (
+              <div
+                onClick={() => setStudioSidebarOpenMobile(false)}
+                className="lg:hidden fixed inset-0 z-20 bg-slate-900/50 backdrop-blur-xs"
+              />
+            )}
+
+            {/* Right Main Editor Area */}
+            <main className="flex-1 bg-slate-100 flex flex-col h-full overflow-hidden">
+              {/* Sub-Tab Navigation Bar with Scroll Arrows */}
+              <div className="bg-white border-b border-slate-200 px-3 sm:px-6 pt-2 flex items-center justify-between shrink-0 gap-2 shadow-2xs relative">
+                {/* Button for Mobile to open catalog list */}
+                <button
+                  type="button"
+                  onClick={() => setStudioSidebarOpenMobile(true)}
+                  className="lg:hidden mr-1 px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-300 text-xs font-bold text-slate-700 flex items-center gap-1.5 shrink-0"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Catalog</span>
+                </button>
+
+                <div className="relative flex items-center flex-1 min-w-0">
+                  {canScrollEditorLeft && (
+                    <button
+                      type="button"
+                      onClick={() => handleScrollEditor('left')}
+                      className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0"
+                      title="Scroll tabs left"
+                      aria-label="Scroll tabs left"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <div
+                    ref={editorTabsRef}
+                    onScroll={checkEditorScroll}
+                    className="flex-1 flex items-center gap-1 overflow-x-auto touch-scroll no-scrollbar scroll-smooth"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('basic');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'basic' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                      <span>Basic &amp; Pricing</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('images');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'images' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Images &amp; Order</span>
+                      <span className="bg-teal-100 text-teal-800 text-[10px] px-1.5 py-0.2 rounded-full">
+                        {editingProduct.images?.length || 1}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('overview');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'overview' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Overview</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('features');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'features' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Features &amp; Benefits</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('usage');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'usage' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Utensils className="w-3.5 h-3.5" />
+                      <span>Usage &amp; Dosage</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('nutrition');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'nutrition' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FlaskConical className="w-3.5 h-3.5" />
+                      <span>Nutrition Facts</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('faqs');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'faqs' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      <span>FAQs</span>
+                      <span className="bg-teal-100 text-teal-800 text-[10px] px-1.5 py-0.2 rounded-full">
+                        {editingProduct.officialDetails?.faqs?.length || 0}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorSubTab('social');
+                        setTimeout(checkEditorScroll, 100);
+                      }}
+                      className={`px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                        editorSubTab === 'social' ? 'bg-slate-100 text-teal-950 border-t-2 border-teal-600 font-extrabold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Social Media &amp; Posts</span>
+                      <span className="bg-teal-100 text-teal-800 text-[10px] px-1.5 py-0.2 rounded-full">
+                        {(editingProduct.socialPosts?.instagram?.length || 0) +
+                          (editingProduct.socialPosts?.youtube?.length || 0) +
+                          (editingProduct.socialPosts?.linkedin?.length || 0)}
+                      </span>
+                    </button>
+                  </div>
+
+                  {canScrollEditorRight && (
+                    <button
+                      type="button"
+                      onClick={() => handleScrollEditor('right')}
+                      className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0 animate-pulse"
+                      title="Scroll tabs right"
+                      aria-label="Scroll tabs right"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Form Content Area: Scrollable with max-w-5xl */}
+              <form onSubmit={handleSaveProduct} className="flex-1 flex flex-col overflow-hidden">
+                <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 touch-scroll">
+                  <div className="max-w-4xl mx-auto space-y-5 bg-white p-5 sm:p-7 rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm">
               {/* SUB-TAB 1: BASIC & PRICING */}
               {editorSubTab === 'basic' && (
                 <div className="space-y-4">
+                  {/* Official Amway India Reference Link Banner */}
+                  {editingProduct.sku && (
+                    <div className="bg-gradient-to-r from-teal-50 to-emerald-50/80 border border-teal-200/90 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white border border-teal-200 flex items-center justify-center font-black text-teal-900 text-xs shrink-0 shadow-2xs">
+                          AMW
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] uppercase font-black tracking-wider text-teal-800">
+                            Original Amway India Official Page
+                          </div>
+                          <div className="text-xs font-mono font-bold text-slate-700 truncate mt-0.5">
+                            https://www.amway.in/p/{editingProduct.sku}
+                          </div>
+                        </div>
+                      </div>
+                      <a
+                        href={`https://www.amway.in/p/${editingProduct.sku}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-2 rounded-xl bg-teal-800 hover:bg-teal-900 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0"
+                      >
+                        <span>Open Official Page</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  )}
+
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Product Full Name *</label>
                     <input
@@ -3880,11 +4798,12 @@ export default function AdminPage() {
                       <label className="text-xs font-bold text-slate-700">Direct Selling Price (₹) *</label>
                       <input
                         type="number"
+                        step="any"
                         required
                         min={0}
                         value={editingProduct.price ?? ''}
-                        onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
-                        placeholder="e.g. 3591"
+                        onChange={(e) => setEditingProduct({ ...editingProduct, price: e.target.value === '' ? ('' as any) : Number(e.target.value) })}
+                        placeholder="e.g. 3591 or 585.4"
                         className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-teal-600 min-h-[40px]"
                       />
                     </div>
@@ -3893,11 +4812,12 @@ export default function AdminPage() {
                       <label className="text-xs font-bold text-slate-700">MRP (₹) *</label>
                       <input
                         type="number"
+                        step="any"
                         required
                         min={0}
                         value={editingProduct.mrp ?? ''}
-                        onChange={(e) => setEditingProduct({ ...editingProduct, mrp: Number(e.target.value) })}
-                        placeholder="e.g. 4140"
+                        onChange={(e) => setEditingProduct({ ...editingProduct, mrp: e.target.value === '' ? ('' as any) : Number(e.target.value) })}
+                        placeholder="e.g. 4140 or 651"
                         className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-teal-600 min-h-[40px]"
                       />
                     </div>
@@ -3929,7 +4849,7 @@ export default function AdminPage() {
                     <div className="flex items-center justify-between">
                       <div>
                         <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                          <span>📦</span>
+                          <Package className="w-3.5 h-3.5 text-slate-700" />
                           <span>Quantity &amp; Pack Size Grouping (Compare Options)</span>
                         </h4>
                         <p className="text-[11px] text-slate-500 mt-0.5">
@@ -3968,8 +4888,20 @@ export default function AdminPage() {
                                 <span className="font-mono text-[10px] text-slate-500">
                                   SKU: {v.sku}
                                 </span>
+                                {v.sku && (
+                                  <a
+                                    href={`https://www.amway.in/p/${v.sku}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[10px] font-bold text-teal-700 hover:text-teal-900 hover:underline flex items-center gap-0.5"
+                                    title={`View ${v.weight} on Amway India (${v.sku})`}
+                                  >
+                                    <span>Amway</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                )}
                                 {isCurrentDefault && (
-                                  <span className="text-[9px] font-bold text-teal-800 bg-teal-200/60 px-1.5 py-0.2 rounded-full uppercase">
+                                  <span className="text-[10px] font-bold text-teal-800 bg-teal-200/60 px-1.5 py-0.2 rounded-full uppercase">
                                     Default
                                   </span>
                                 )}
@@ -4006,10 +4938,10 @@ export default function AdminPage() {
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveVariant(idx)}
-                                    className="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center text-xs font-bold cursor-pointer"
+                                    className="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
                                     title="Delete variant"
                                   >
-                                    ✕
+                                    <X className="w-3 h-3" />
                                   </button>
                                 </div>
                               </div>
@@ -4045,6 +4977,7 @@ export default function AdminPage() {
                         />
                         <input
                           type="number"
+                          step="any"
                           min={0}
                           value={newVariantPrice}
                           onChange={(e) => setNewVariantPrice(e.target.value === '' ? '' : Number(e.target.value))}
@@ -4053,6 +4986,7 @@ export default function AdminPage() {
                         />
                         <input
                           type="number"
+                          step="any"
                           min={0}
                           value={newVariantMrp}
                           onChange={(e) => setNewVariantMrp(e.target.value === '' ? '' : Number(e.target.value))}
@@ -4087,8 +5021,11 @@ export default function AdminPage() {
               {editorSubTab === 'images' && (
                 <div className="space-y-4">
                   <div className="bg-teal-50 border border-teal-200 rounded-xl p-3 text-xs text-teal-950 flex items-center justify-between">
-                    <span>
-                      💡 <strong>Image Order:</strong> The <strong>1st image</strong> is the primary cover image displayed in cards and catalog. Use the arrow buttons to reorder, or click ⭐ to set as primary.
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>
+                        <strong>Image Order:</strong> The <strong>1st image</strong> is the primary cover image displayed in cards and catalog. Use the arrow buttons to reorder, or click Set Main.
+                      </span>
                     </span>
                     <span className="font-bold text-teal-800">
                       Total: {editingProduct.images?.length || 0}
@@ -4113,11 +5050,11 @@ export default function AdminPage() {
                             }}
                           />
                           {idx === 0 && (
-                            <span className="absolute top-1 left-1 bg-teal-800 text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-xs">
+                            <span className="absolute top-1 left-1 bg-teal-800 text-white text-[10px] font-black px-1.5 py-0.5 rounded shadow-xs">
                               ⭐ PRIMARY
                             </span>
                           )}
-                          <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[9px] font-bold px-1 rounded">
+                          <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[10px] font-bold px-1 rounded">
                             #{idx + 1}
                           </span>
                         </div>
@@ -4163,10 +5100,10 @@ export default function AdminPage() {
                             <button
                               type="button"
                               onClick={() => handleRemoveImage(idx)}
-                              className="p-1 rounded text-xs bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
+                              className="p-1 rounded text-xs bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer flex items-center"
                               title="Delete Image"
                             >
-                              🗑️
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -4196,8 +5133,9 @@ export default function AdminPage() {
 
                     <div className="flex items-center gap-3 pt-2 border-t border-slate-200">
                       <span className="text-xs text-slate-500 font-medium">Or upload file from computer:</span>
-                      <label className="px-3.5 py-1.5 bg-white border border-teal-300 text-teal-800 hover:bg-teal-50 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs">
-                        <span>📁 Choose Image File</span>
+                      <label className="px-3.5 py-1.5 bg-white border border-teal-300 text-teal-800 hover:bg-teal-50 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs inline-flex items-center gap-1.5">
+                        <Folder className="w-3.5 h-3.5" />
+                        <span>Choose Image File</span>
                         <input type="file" accept="image/*" className="hidden" onChange={handleProductImageFileUpload} />
                       </label>
                     </div>
@@ -4361,10 +5299,10 @@ export default function AdminPage() {
                           <button
                             type="button"
                             onClick={() => handleRemoveNutritionRow(idx)}
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer text-xs"
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                             title="Remove Row"
                           >
-                            ✕
+                            <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       ))}
@@ -4435,30 +5373,412 @@ export default function AdminPage() {
                 </div>
               )}
 
-              {/* Action Buttons */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-between shrink-0">
-                <span className="text-xs text-slate-400">
-                  {isNewProduct ? 'Creating new catalog item' : `Editing SKU: ${editingProduct.sku}`}
-                </span>
-                <div className="flex items-center gap-2">
+              {/* SUB-TAB 8: SOCIAL MEDIA POSTS & RESEARCH LINKS */}
+              {editorSubTab === 'social' && (
+                <div className="space-y-6">
+                  <div className="bg-gradient-to-r from-teal-50 via-emerald-50 to-slate-50 p-4 rounded-2xl border border-teal-200/80">
+                    <div className="flex items-center gap-2">
+                      <Share2 className="w-4 h-4 text-teal-800" />
+                      <h4 className="text-sm font-extrabold text-teal-950">
+                        Product-Specific Social Media Links &amp; Research Posts
+                      </h4>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Add links to Instagram reels/posts, YouTube videos/shorts, and LinkedIn case studies created specifically for this product. 
+                      On the product detail page, clicking a platform button opens a popup modal with these specific posts in clickable cards. 
+                      If no links are added for a platform, that platform button is automatically hidden from customers (WhatsApp remains default).
+                    </p>
+                  </div>
+
+                  {/* 1. INSTAGRAM POSTS */}
+                  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 flex items-center justify-center text-white">
+                          <Camera className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h5 className="text-xs sm:text-sm font-bold text-slate-900">Instagram Posts &amp; Reels</h5>
+                          <span className="text-[11px] text-slate-500">
+                            {(editingProduct.socialPosts?.instagram?.length || 0)} posts linked
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddSocialLink('instagram')}
+                        className="px-3 py-1.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Instagram Post</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {editingProduct.socialPosts?.instagram?.map((item, idx) => (
+                        <div key={idx} className="p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                              Post #{idx + 1}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {item.url && (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] text-purple-700 hover:text-purple-900 font-bold inline-flex items-center gap-0.5 underline"
+                                >
+                                  <span>Test Link</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSocialLink('instagram', idx)}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                                title="Remove post"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
+                                Post Title / Description
+                              </label>
+                              <input
+                                type="text"
+                                value={item.title || ''}
+                                onChange={(e) => handleUpdateSocialLink('instagram', idx, 'title', e.target.value)}
+                                placeholder="e.g. Clinical Study on Bioavailable Calcium"
+                                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-900 focus:ring-1 focus:ring-purple-500 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
+                                Instagram URL (Post / Reel)
+                              </label>
+                              <input
+                                type="url"
+                                value={item.url || ''}
+                                onChange={(e) => handleUpdateSocialLink('instagram', idx, 'url', e.target.value)}
+                                placeholder="https://www.instagram.com/reel/..."
+                                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-900 focus:ring-1 focus:ring-purple-500 outline-none font-mono"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {(!editingProduct.socialPosts?.instagram || editingProduct.socialPosts.instagram.length === 0) && (
+                        <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                          No Instagram posts linked. Button will be hidden on storefront until links are added.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. YOUTUBE VIDEOS & SHORTS */}
+                  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-[#cc0000] flex items-center justify-center text-white">
+                          <PlaySquare className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h5 className="text-xs sm:text-sm font-bold text-slate-900">YouTube Videos &amp; Shorts</h5>
+                          <span className="text-[11px] text-slate-500">
+                            {(editingProduct.socialPosts?.youtube?.length || 0)} videos linked
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddSocialLink('youtube')}
+                        className="px-3 py-1.5 bg-[#cc0000] hover:bg-[#b30000] text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add YouTube Video</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {editingProduct.socialPosts?.youtube?.map((item, idx) => (
+                        <div key={idx} className="p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                              Video #{idx + 1}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {item.url && (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] text-red-700 hover:text-red-900 font-bold inline-flex items-center gap-0.5 underline"
+                                >
+                                  <span>Test Link</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSocialLink('youtube', idx)}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                                title="Remove video"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
+                                Video Title / Topic
+                              </label>
+                              <input
+                                type="text"
+                                value={item.title || ''}
+                                onChange={(e) => handleUpdateSocialLink('youtube', idx, 'title', e.target.value)}
+                                placeholder="e.g. Deep Dive: Why K2 is Essential for Bone Absorption"
+                                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-900 focus:ring-1 focus:ring-red-500 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
+                                YouTube URL (Video / Short)
+                              </label>
+                              <input
+                                type="url"
+                                value={item.url || ''}
+                                onChange={(e) => handleUpdateSocialLink('youtube', idx, 'url', e.target.value)}
+                                placeholder="https://www.youtube.com/watch?v=... or shorts/..."
+                                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-900 focus:ring-1 focus:ring-red-500 outline-none font-mono"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {(!editingProduct.socialPosts?.youtube || editingProduct.socialPosts.youtube.length === 0) && (
+                        <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                          No YouTube videos linked. Button will be hidden on storefront until links are added.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3. LINKEDIN POSTS & ARTICLES */}
+                  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-[#0077b5] flex items-center justify-center text-white">
+                          <Share2 className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h5 className="text-xs sm:text-sm font-bold text-slate-900">LinkedIn Posts &amp; Articles</h5>
+                          <span className="text-[11px] text-slate-500">
+                            {(editingProduct.socialPosts?.linkedin?.length || 0)} posts linked
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddSocialLink('linkedin')}
+                        className="px-3 py-1.5 bg-[#0077b5] hover:bg-[#006097] text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add LinkedIn Post</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {editingProduct.socialPosts?.linkedin?.map((item, idx) => (
+                        <div key={idx} className="p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                              Article / Post #{idx + 1}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {item.url && (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] text-[#0077b5] hover:text-[#005080] font-bold inline-flex items-center gap-0.5 underline"
+                                >
+                                  <span>Test Link</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSocialLink('linkedin', idx)}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                                title="Remove article"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
+                                Article Title / Headline
+                              </label>
+                              <input
+                                type="text"
+                                value={item.title || ''}
+                                onChange={(e) => handleUpdateSocialLink('linkedin', idx, 'title', e.target.value)}
+                                placeholder="e.g. Nutrilite Science & Research Insights"
+                                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-900 focus:ring-1 focus:ring-[#0077b5] outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
+                                LinkedIn URL
+                              </label>
+                              <input
+                                type="url"
+                                value={item.url || ''}
+                                onChange={(e) => handleUpdateSocialLink('linkedin', idx, 'url', e.target.value)}
+                                placeholder="https://www.linkedin.com/posts/..."
+                                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-900 focus:ring-1 focus:ring-[#0077b5] outline-none font-mono"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {(!editingProduct.socialPosts?.linkedin || editingProduct.socialPosts.linkedin.length === 0) && (
+                        <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                          No LinkedIn articles linked. Button will be hidden on storefront until links are added.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+                  </div>
+                </div>
+
+                {/* Studio Bottom Bar */}
+                <div className="bg-white border-t border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between shrink-0 shadow-sm z-10">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-slate-500 font-mono hidden sm:inline-flex items-center gap-1">
+                      {isNewProduct ? (
+                        <>
+                          <Sparkles className="w-3 h-3 text-teal-600" />
+                          <span>Creating New Catalog Item</span>
+                        </>
+                      ) : (
+                        `SKU: ${editingProduct.sku || 'N/A'}`
+                      )}
+                    </span>
+                    {isProductDirty ? (
+                      <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping inline-block" />
+                        <span>Unsaved Changes</span>
+                      </span>
+                    ) : (
+                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>All Changes Saved</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {isProductDirty && (
+                      <button
+                        type="button"
+                        onClick={handleDiscardChanges}
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-xs font-bold text-rose-700 transition-colors cursor-pointer"
+                      >
+                        Discard Changes
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRequestSwitchProduct('CLOSE')}
+                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
+                    >
+                      Close Studio
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSaving}
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <span>{isSaving ? 'Saving...' : isNewProduct ? 'Create Product & Publish' : 'Save Changes & Update Store'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </main>
+          </div>
+
+          {/* Unsaved Changes Confirmation Modal */}
+          {showUnsavedModal && (
+            <div className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeInOverlay">
+              <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl p-6 space-y-4 animate-drawerSlideIn">
+                <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-600 shadow-2xs">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">Unsaved Changes</h3>
+                  <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                    You have unsaved edits for <span className="font-bold text-slate-900">&quot;{editingProduct?.name || editingProduct?.sku}&quot;</span>.
+                    What would you like to do before switching?
+                  </p>
+                </div>
+
+                <div className="pt-2 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={() => setEditingProduct(null)}
-                    className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
+                    onClick={handleConfirmSaveAndProceed}
                     disabled={isSaving}
-                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5"
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <span>{isSaving ? 'Saving...' : isNewProduct ? 'Create Product & Publish' : 'Save Changes & Update Store'}</span>
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Save &amp; Continue</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleConfirmDiscardAndProceed}
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Discard Changes &amp; Proceed</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUnsavedModal(false);
+                      setPendingNavigation(null);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer text-center"
+                  >
+                    Keep Editing Current Product
                   </button>
                 </div>
               </div>
-            </form>
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -4474,9 +5794,9 @@ export default function AdminPage() {
               </h3>
               <button
                 onClick={() => setEditingCategory(null)}
-                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 text-xs"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
               >
-                ✕
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
@@ -4576,7 +5896,7 @@ export default function AdminPage() {
           <div className="bg-white rounded-3xl w-full max-w-xl border border-slate-200 shadow-2xl overflow-hidden animate-drawerSlideIn flex flex-col max-h-[92vh]">
             <div className="p-4 sm:p-5 bg-gradient-to-r from-teal-900 to-emerald-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <span className="text-xl">👤</span>
+                <User className="w-6 h-6 text-teal-300 shrink-0" />
                 <div>
                   <h3 className="font-extrabold text-base sm:text-lg">
                     {isEditingUser ? `Edit Customer: ${userFormData.name}` : 'Create Verified Customer Account'}
@@ -4588,9 +5908,9 @@ export default function AdminPage() {
               </div>
               <button
                 onClick={() => setUserModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-xs transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4766,17 +6086,27 @@ export default function AdminPage() {
                       {selectedUser.status}
                     </span>
                   </div>
-                  <p className="text-xs text-teal-200 mt-0.5">
-                    📱 {selectedUser.mobile} {selectedUser.email ? `• ✉️ ${selectedUser.email}` : ''}
+                  <p className="text-xs text-teal-200 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="w-3 h-3 text-teal-300" />
+                      <span>{selectedUser.mobile}</span>
+                    </span>
+                    {selectedUser.email && (
+                      <span className="inline-flex items-center gap-1">
+                        <span>•</span>
+                        <Mail className="w-3 h-3 text-teal-300" />
+                        <span>{selectedUser.email}</span>
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
 
               <button
                 onClick={() => setSelectedUser(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-xs transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -4784,12 +6114,13 @@ export default function AdminPage() {
             <div className="px-5 pt-3 border-b border-slate-200 flex items-center gap-2 bg-slate-50 shrink-0 overflow-x-auto">
               <button
                 onClick={() => setUserInspectorTab('profile')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors cursor-pointer ${userInspectorTab === 'profile'
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${userInspectorTab === 'profile'
                     ? 'border-teal-700 text-teal-800 bg-white'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
-                👤 Profile &amp; Password
+                <User className="w-3.5 h-3.5" />
+                <span>Profile &amp; Password</span>
               </button>
 
               <button
@@ -4799,7 +6130,8 @@ export default function AdminPage() {
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
-                <span>🛒 Synced Active Cart</span>
+                <ShoppingCart className="w-3.5 h-3.5" />
+                <span>Synced Active Cart</span>
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-teal-100 text-teal-900 font-bold">
                   {selectedUser.cart?.length || 0}
                 </span>
@@ -4812,7 +6144,8 @@ export default function AdminPage() {
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
-                <span>📦 Consignment Orders</span>
+                <Package className="w-3.5 h-3.5" />
+                <span>Consignment Orders</span>
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 text-slate-800 font-bold">
                   {orders.filter((o) => o.userId === selectedUser.id).length}
                 </span>
@@ -4825,7 +6158,8 @@ export default function AdminPage() {
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
-                <span>📝 In-App Update Requests</span>
+                <FileText className="w-3.5 h-3.5" />
+                <span>In-App Update Requests</span>
                 {accountRequests.filter((r) => r.userId === selectedUser.id && r.status === 'OPEN').length > 0 && (
                   <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-slate-950 font-black animate-pulse">
                     {accountRequests.filter((r) => r.userId === selectedUser.id && r.status === 'OPEN').length}
@@ -4889,7 +6223,7 @@ export default function AdminPage() {
                       onClick={() => handleOpenEditUser(selectedUser)}
                       className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
                     >
-                      <span>✏️</span>
+                      <Edit2 className="w-3.5 h-3.5" />
                       <span>Edit Profile or Reset Password</span>
                     </button>
                   </div>
@@ -4907,9 +6241,10 @@ export default function AdminPage() {
                     {selectedUser.cart && selectedUser.cart.length > 0 && (
                       <button
                         onClick={() => handleOpenAddOrder(selectedUser)}
-                        className="px-3.5 py-1.5 bg-gradient-to-r from-teal-700 to-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
+                        className="px-3.5 py-1.5 bg-gradient-to-r from-teal-700 to-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
                       >
-                        📦 Convert Cart to Official Order
+                        <Package className="w-3.5 h-3.5" />
+                        <span>Convert Cart to Official Order</span>
                       </button>
                     )}
                   </div>
@@ -4926,7 +6261,9 @@ export default function AdminPage() {
                             {item.image ? (
                               <img src={item.image} alt={item.name} className="w-10 h-10 object-contain rounded-lg border border-slate-200 bg-white shrink-0" />
                             ) : (
-                              <div className="w-10 h-10 bg-slate-200 rounded-lg flex items-center justify-center shrink-0">🌿</div>
+                              <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center shrink-0 text-teal-700">
+                                <Leaf className="w-5 h-5" />
+                              </div>
                             )}
                             <div className="min-w-0">
                               <span className="font-bold text-slate-900 block truncate">{item.name}</span>
@@ -5115,9 +6452,10 @@ export default function AdminPage() {
                                   </button>
                                   <button
                                     onClick={() => handleResolveAccountRequest(req.id, 'RESOLVED')}
-                                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer"
+                                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer inline-flex items-center gap-1.5"
                                   >
-                                    ✓ Mark Resolved
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Mark Resolved</span>
                                   </button>
                                 </div>
                               </div>
@@ -5141,7 +6479,7 @@ export default function AdminPage() {
           <div className="bg-white rounded-3xl w-full max-w-2xl border border-slate-200 shadow-2xl overflow-hidden animate-drawerSlideIn flex flex-col max-h-[92vh]">
             <div className="p-4 sm:p-5 bg-gradient-to-r from-teal-900 to-emerald-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <span className="text-xl">📦</span>
+                <Package className="w-6 h-6 text-teal-300 shrink-0" />
                 <div>
                   <h3 className="font-extrabold text-base sm:text-lg">
                     {isEditingOrder ? 'Update Order Consignment' : `Create Order for ${orderFormData.userName}`}
@@ -5153,9 +6491,9 @@ export default function AdminPage() {
               </div>
               <button
                 onClick={() => setOrderModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-xs transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -5168,8 +6506,10 @@ export default function AdminPage() {
                     onChange={(e) => setOrderFormData({ ...orderFormData, status: e.target.value as any })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-teal-600 bg-white font-semibold"
                   >
-                    <option value="PENDING">PENDING (Awaiting Dispatch)</option>
+                    <option value="PENDING">PENDING (Awaiting Review)</option>
+                    <option value="APPROVED">APPROVED (Billed &amp; Invoiced)</option>
                     <option value="CONFIRMED">CONFIRMED (Order Verified)</option>
+                    <option value="PAID">PAID (Payment Verified)</option>
                     <option value="DISPATCHED">DISPATCHED (In Transit)</option>
                     <option value="DELIVERED">DELIVERED (Fulfilled)</option>
                     <option value="CANCELLED">CANCELLED</option>
@@ -5192,8 +6532,9 @@ export default function AdminPage() {
 
               {/* Courier Consignment Section */}
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
-                  🚚 Courier &amp; Consignment Tracking Details
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-slate-700 shrink-0" />
+                  <span>Courier &amp; Consignment Tracking Details</span>
                 </span>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

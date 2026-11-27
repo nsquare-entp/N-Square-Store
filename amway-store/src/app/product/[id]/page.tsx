@@ -31,13 +31,16 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   }
 
   // Ensure absolute image URL for WhatsApp / social preview scrapers
-  const rawImage = product.image || product.images?.[0] || '';
+  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://nsquarestore.com';
+  const rawImage = product.image || product.images?.[0] || '/images/logo.png';
   const absoluteImage = rawImage.startsWith('http')
     ? rawImage
-    : `https://nsquarestore.com${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
+    : `${baseUrl}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
 
   const cleanDescription = product.usp ||
     `${product.name} - MRP ₹${product.mrp} | Direct Selling Price ₹${product.price}. Authentic Amway formulation with verified factory dispatch.`;
+
+  const mimeType = absoluteImage.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg';
 
   return {
     title: `${product.name} | N-Square Official Amway Partner`,
@@ -50,9 +53,11 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
       images: [
         {
           url: absoluteImage,
+          secureUrl: absoluteImage,
           width: 800,
           height: 800,
           alt: product.name,
+          type: mimeType,
         },
       ],
       type: 'website',
@@ -62,6 +67,14 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
       title: product.name,
       description: cleanDescription,
       images: [absoluteImage],
+    },
+    other: {
+      'og:image': absoluteImage,
+      'og:image:secure_url': absoluteImage,
+      'og:image:alt': product.name,
+      'og:image:type': mimeType,
+      'og:image:width': '800',
+      'og:image:height': '800',
     },
   };
 }
@@ -97,5 +110,5 @@ export default async function ProductPage({ params }: ProductPageProps) {
     );
   }
 
-  return <ProductDetailClient product={product} />;
+  return <ProductDetailClient product={product} initialRequestedSku={id} />;
 }

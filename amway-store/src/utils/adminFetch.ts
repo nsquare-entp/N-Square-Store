@@ -12,6 +12,21 @@ export function adminFetch(url: string, init: RequestInit = {}): Promise<Respons
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  return fetch(url, { ...init, headers });
+  // Force no-cache headers to prevent stale admin reads
+  headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  headers.set('Pragma', 'no-cache');
+
+  let finalUrl = url;
+  const method = (init.method || 'GET').toUpperCase();
+  if (method === 'GET') {
+    const separator = finalUrl.includes('?') ? '&' : '?';
+    finalUrl = `${finalUrl}${separator}_t=${Date.now()}`;
+  }
+
+  return fetch(finalUrl, {
+    ...init,
+    headers,
+    cache: 'no-store',
+  });
 }
 

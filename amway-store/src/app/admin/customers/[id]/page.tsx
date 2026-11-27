@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -28,6 +28,12 @@ import {
   Bell,
   Zap,
   Search,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Settings,
+  X,
 } from 'lucide-react';
 import { UserAccount, CustomerOrder, AccountUpdateRequest } from '../../../../types/user';
 import { SOCIAL_LINKS, getWhatsAppContactUrl } from '../../../../config/social';
@@ -53,6 +59,38 @@ export default function CustomerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'orders' | 'profile' | 'requests' | 'cart'>('orders');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Horizontal Tab Bar Scroll State
+  const tabsContainerRef = useRef<HTMLDivElement>(null);
+  const [canScrollTabLeft, setCanScrollTabLeft] = useState(false);
+  const [canScrollTabRight, setCanScrollTabRight] = useState(false);
+
+  const checkTabScroll = useCallback(() => {
+    if (tabsContainerRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = tabsContainerRef.current;
+      setCanScrollTabLeft(scrollLeft > 8);
+      setCanScrollTabRight(scrollLeft < scrollWidth - clientWidth - 8);
+    }
+  }, []);
+
+  const handleScrollTabs = (direction: 'left' | 'right') => {
+    if (tabsContainerRef.current) {
+      const offset = direction === 'left' ? -180 : 180;
+      tabsContainerRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+      setTimeout(checkTabScroll, 300);
+    }
+  };
+
+  useEffect(() => {
+    checkTabScroll();
+    const timer = setTimeout(checkTabScroll, 200);
+    const handleResize = () => checkTabScroll();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [checkTabScroll, orders.length, requests.length]);
 
   // Workflow Modals & Actions
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<CustomerOrder | null>(null);
@@ -90,9 +128,10 @@ export default function CustomerDetailPage() {
 
   // Add Consignment Order Modal
   const [addOrderModalOpen, setAddOrderModalOpen] = useState(false);
-  const [newOrderItems, setNewOrderItems] = useState<Array<{ id: string; name: string; price: number; qty: number; variant?: string }>>([]);
+  const [newOrderItems, setNewOrderItems] = useState<Array<{ id: string; name: string; price: number; qty: number; variant?: string; image?: string }>>([]);
   const [newOrderDiscount, setNewOrderDiscount] = useState('0');
   const [newOrderDelivery, setNewOrderDelivery] = useState('0');
+  const [products, setProducts] = useState<Array<{ id: string; name: string; price: number; mrp?: number; weight?: string; image?: string; sku?: string }>>([]);
 
   // Request Resolution Notes
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
@@ -160,6 +199,16 @@ export default function CustomerDetailPage() {
       if (rData.requests && Array.isArray(rData.requests)) {
         setRequests(rData.requests);
       }
+
+      // Products Catalog (if not yet loaded)
+      fetch('/api/products')
+        .then((r) => r.json())
+        .then((pData) => {
+          if (pData.products && Array.isArray(pData.products)) {
+            setProducts(pData.products);
+          }
+        })
+        .catch(() => {});
     } catch (e) {
       console.error('Failed to load customer details:', e);
       showToast('Failed to load customer details');
@@ -229,15 +278,16 @@ export default function CustomerDetailPage() {
       });
 
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.order) {
         setEditingPricingOrderId(null);
+        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
         showToast(`Order ${order.id} approved & bill generated!`);
         loadCustomerData();
       } else {
-        alert(data.error || 'Failed to approve order');
+        showToast(data.error || 'Failed to approve order');
       }
     } catch (err: any) {
-      alert('Error updating order: ' + err.message);
+      showToast('Error updating order: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -253,12 +303,15 @@ export default function CustomerDetailPage() {
         body: JSON.stringify({ id: order.id, status: 'CANCELLED' }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.order) {
+        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
         showToast('Order cancelled.');
         loadCustomerData();
+      } else {
+        showToast(data.error || 'Failed to decline order');
       }
     } catch (err: any) {
-      alert('Error declining order: ' + err.message);
+      showToast('Error declining order: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -272,7 +325,7 @@ export default function CustomerDetailPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: order.id,
-          status: 'PAID',
+          status: order.status === 'DISPATCHED' || order.status === 'DELIVERED' ? order.status : 'PAID',
           paymentStatus: 'PAID',
           paymentMethod: paymentMethodInput,
           paymentRefNumber: paymentRefInput || `UTR-${Date.now().toString().slice(-6)}`,
@@ -280,16 +333,17 @@ export default function CustomerDetailPage() {
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.order) {
         setPaymentOrderId(null);
         setPaymentRefInput('');
+        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
         showToast('Payment successfully recorded!');
         loadCustomerData();
       } else {
-        alert(data.error || 'Failed to update payment');
+        showToast(data.error || 'Failed to update payment');
       }
     } catch (err: any) {
-      alert('Error recording payment: ' + err.message);
+      showToast('Error recording payment: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -297,7 +351,7 @@ export default function CustomerDetailPage() {
 
   const handleDispatchOrder = async (order: CustomerOrder) => {
     if (!trackingNumInput.trim()) {
-      alert('Please enter a tracking / AWB number.');
+      showToast('Please enter a tracking / AWB number.');
       return;
     }
     setIsSubmitting(true);
@@ -322,20 +376,23 @@ export default function CustomerDetailPage() {
           courierName: courierInput,
           trackingNumber: trackingNumInput.trim(),
           trackingUrl: finalTrackingUrl,
+          paymentStatus: order.paymentStatus === 'PAID' ? 'PAID' : 'PAID',
+          paidAt: order.paidAt || new Date().toISOString(),
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.order) {
         setDispatchOrderId(null);
         setTrackingNumInput('');
         setTrackingUrlInput('');
+        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
         showToast('Shipment marked as dispatched with live tracking!');
         loadCustomerData();
       } else {
-        alert(data.error || 'Failed to dispatch order');
+        showToast(data.error || 'Failed to dispatch order');
       }
     } catch (err: any) {
-      alert('Error marking dispatched: ' + err.message);
+      showToast('Error marking dispatched: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -355,12 +412,15 @@ export default function CustomerDetailPage() {
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.order) {
+        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
         showToast('Order confirmed delivered!');
         loadCustomerData();
+      } else {
+        showToast(data.error || 'Failed to confirm delivery');
       }
     } catch (err: any) {
-      alert('Error marking delivered: ' + err.message);
+      showToast('Error marking delivered: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -376,11 +436,14 @@ export default function CustomerDetailPage() {
       });
       const data = await res.json();
       if (data.success) {
+        setOrders((prev) => prev.filter((o) => o.id !== orderId));
         showToast('Order consignment deleted.');
         loadCustomerData();
+      } else {
+        showToast(data.error || 'Failed to delete order');
       }
     } catch (e: any) {
-      alert('Error deleting order: ' + e.message);
+      showToast('Error deleting order: ' + e.message);
     }
   };
 
@@ -514,8 +577,11 @@ export default function CustomerDetailPage() {
       });
 
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.order) {
         showToast(`Order consignment ${data.order.id} registered!`);
+        // Instant state update
+        setOrders((prev) => [data.order, ...prev.filter((o) => o.id !== data.order.id)]);
+        setUser((prev) => (prev ? { ...prev, cart: [] } : prev));
         // Clear user cart after conversion
         await adminFetch(`/api/users/${user.id}/cart`, {
           method: 'POST',
@@ -525,10 +591,78 @@ export default function CustomerDetailPage() {
         loadCustomerData();
         setActiveTab('orders');
       } else {
-        alert(data.error || 'Failed to create order from cart');
+        showToast(data.error || 'Failed to create order from cart');
       }
     } catch (e: any) {
-      alert('Error creating order: ' + e.message);
+      showToast('Error creating order: ' + e.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Create Manual Consignment Order for Customer
+  const handleCreateManualOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    if (newOrderItems.length === 0) {
+      showToast('Please select at least one product for this consignment.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const subtotal = newOrderItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+      const discountNum = Number(newOrderDiscount) || 0;
+      const deliveryNum = Number(newOrderDelivery) || 0;
+      const finalPayable = Math.max(0, subtotal - discountNum + deliveryNum);
+
+      const formattedAddress = user.address?.street
+        ? `${user.address.street}, ${user.address.city || ''} ${user.address.state || ''} - ${user.address.pincode || ''}`
+        : 'Registered customer address';
+
+      const payload = {
+        userId: user.id,
+        userName: user.name,
+        userMobile: user.mobile,
+        userEmail: user.email || undefined,
+        shippingAddress: formattedAddress,
+        items: newOrderItems,
+        totalAmount: subtotal,
+        totalMrp: Math.round(subtotal * 1.15),
+        savings: Math.round(subtotal * 0.15),
+        discountAmount: discountNum,
+        deliveryCharge: deliveryNum,
+        finalPayableAmount: finalPayable,
+        status: 'REQUESTED' as const,
+        paymentStatus: 'PENDING' as const,
+        orderNotes: 'Created by consultant directly from customer profile.',
+      };
+
+      const res = await adminFetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || 'Failed to create order consignment');
+        return;
+      }
+
+      showToast(`Consignment ${data.order.id} registered successfully.`);
+      setAddOrderModalOpen(false);
+      setNewOrderItems([]);
+      setNewOrderDiscount('0');
+      setNewOrderDelivery('0');
+      // Instant state update - immediately adds newly created order to display!
+      if (data.order) {
+        setOrders((prev) => [data.order, ...prev.filter((o) => o.id !== data.order.id)]);
+      }
+      await loadCustomerData();
+      setActiveTab('orders');
+    } catch (err: any) {
+      showToast('Error creating order: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -560,8 +694,12 @@ export default function CustomerDetailPage() {
   };
 
   // Helper for Order Status Pill
-  const renderOrderStatusBadge = (status: string) => {
-    switch (status) {
+  const renderOrderStatusBadge = (status: string, paymentStatus?: string) => {
+    const effectiveStatus = (status === 'APPROVED' || status === 'CONFIRMED') && paymentStatus === 'PAID'
+      ? 'PAID'
+      : status;
+
+    switch (effectiveStatus) {
       case 'REQUESTED':
       case 'PENDING':
         return (
@@ -762,6 +900,16 @@ export default function CustomerDetailPage() {
                 {/* Right: Actions */}
                 <div className="flex items-center gap-2.5 flex-wrap shrink-0">
                   <button
+                    onClick={() => loadCustomerData()}
+                    disabled={loading}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 border border-slate-200"
+                    title="Refresh Customer Record"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-teal-700' : 'text-slate-500'}`} />
+                    <span>Refresh</span>
+                  </button>
+
+                  <button
                     onClick={() => setEditUserModalOpen(true)}
                     className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 border border-slate-200"
                   >
@@ -895,80 +1043,122 @@ export default function CustomerDetailPage() {
               </div>
             </div>
 
-            {/* 3. Spacious Full-Width Tab Navigation */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-1.5 flex items-center gap-1.5 overflow-x-auto touch-scroll">
-              <button
-                onClick={() => setActiveTab('orders')}
-                className={`flex-1 min-w-[130px] sm:min-w-[160px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  activeTab === 'orders'
-                    ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
+            {/* 3. Spacious Full-Width Tab Navigation with Scroll Arrows */}
+            <div className="relative flex items-center">
+              {canScrollTabLeft && (
+                <button
+                  type="button"
+                  onClick={() => handleScrollTabs('left')}
+                  className="absolute left-1 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0"
+                  title="Scroll tabs left"
+                  aria-label="Scroll tabs left"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              )}
+
+              <div
+                ref={tabsContainerRef}
+                onScroll={checkTabScroll}
+                className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-1.5 flex items-center gap-1.5 overflow-x-auto touch-scroll no-scrollbar scroll-smooth"
               >
-                <Package className="w-4 h-4 shrink-0" />
-                <span>Orders &amp; Bills</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                    activeTab === 'orders' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                <button
+                  onClick={() => {
+                    setActiveTab('orders');
+                    setTimeout(checkTabScroll, 100);
+                  }}
+                  className={`flex-1 min-w-[130px] sm:min-w-[160px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'orders'
+                      ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
-                  {orders.length}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('profile')}
-                className={`flex-1 min-w-[130px] sm:min-w-[150px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  activeTab === 'profile'
-                    ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Profile &amp; Address</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('requests')}
-                className={`flex-1 min-w-[130px] sm:min-w-[160px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  activeTab === 'requests'
-                    ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                <MessageSquare className="w-4 h-4 shrink-0" />
-                <span>In-App Requests</span>
-                {requests.length > 0 && (
+                  <Package className="w-4 h-4 shrink-0" />
+                  <span>Orders &amp; Bills</span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                      activeTab === 'requests' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
+                      activeTab === 'orders' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {requests.length}
+                    {orders.length}
                   </span>
-                )}
-              </button>
+                </button>
 
-              <button
-                onClick={() => setActiveTab('cart')}
-                className={`flex-1 min-w-[130px] sm:min-w-[140px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  activeTab === 'cart'
-                    ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                <ShoppingCart className="w-4 h-4 shrink-0" />
-                <span>Synced Cart</span>
-                {userMetrics.cartCount > 0 && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                      activeTab === 'cart' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-900'
-                    }`}
-                  >
-                    {userMetrics.cartCount}
-                  </span>
-                )}
-              </button>
+                <button
+                  onClick={() => {
+                    setActiveTab('profile');
+                    setTimeout(checkTabScroll, 100);
+                  }}
+                  className={`flex-1 min-w-[130px] sm:min-w-[150px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'profile'
+                      ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Profile &amp; Address</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setActiveTab('requests');
+                    setTimeout(checkTabScroll, 100);
+                  }}
+                  className={`flex-1 min-w-[130px] sm:min-w-[160px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'requests'
+                      ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  <MessageSquare className="w-4 h-4 shrink-0" />
+                  <span>In-App Requests</span>
+                  {requests.length > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        activeTab === 'requests' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {requests.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => {
+                    setActiveTab('cart');
+                    setTimeout(checkTabScroll, 100);
+                  }}
+                  className={`flex-1 min-w-[130px] sm:min-w-[140px] py-2.5 sm:py-3 px-3 sm:px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeTab === 'cart'
+                      ? 'bg-gradient-to-r from-teal-800 to-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  <ShoppingCart className="w-4 h-4 shrink-0" />
+                  <span>Synced Cart</span>
+                  {userMetrics.cartCount > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        activeTab === 'cart' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-900'
+                      }`}
+                    >
+                      {userMetrics.cartCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {canScrollTabRight && (
+                <button
+                  type="button"
+                  onClick={() => handleScrollTabs('right')}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 backdrop-blur-xs text-teal-900 border border-slate-200 shadow-md flex items-center justify-center cursor-pointer hover:bg-teal-50 transition-all shrink-0 animate-pulse"
+                  title="Scroll tabs right"
+                  aria-label="Scroll tabs right"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* 4. Tab Content Area (Full Screen Width, Spacious & Comfortable) */}
@@ -977,6 +1167,41 @@ export default function CustomerDetailPage() {
             {/* ========================================================================= */}
             {activeTab === 'orders' && (
               <div className="space-y-4">
+                {/* Orders Toolbar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                      <Package className="w-4 h-4 text-teal-700" />
+                      <span>Customer Consignments &amp; Orders ({orders.length})</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Manage orders, invoice generation, customer payment receipts, and courier tracking.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      onClick={() => loadCustomerData()}
+                      disabled={loading}
+                      className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border border-slate-200 cursor-pointer"
+                      title="Refresh Orders"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-teal-700' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setNewOrderItems([]);
+                        setNewOrderDiscount('0');
+                        setNewOrderDelivery('0');
+                        setAddOrderModalOpen(true);
+                      }}
+                      className="px-4 py-2 bg-gradient-to-r from-teal-800 to-emerald-700 hover:from-teal-900 hover:to-emerald-800 text-white rounded-xl text-xs font-black shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Create Consignment Order</span>
+                    </button>
+                  </div>
+                </div>
                 {orders.length === 0 ? (
                   <div className="bg-white rounded-3xl p-16 text-center shadow-xs border border-slate-200 space-y-3">
                     <Package className="w-12 h-12 mx-auto text-slate-300" />
@@ -1009,7 +1234,7 @@ export default function CustomerDetailPage() {
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                           <div className="flex items-center gap-3 flex-wrap">
                             <span className="text-base sm:text-lg font-black font-mono text-slate-900">{o.id}</span>
-                            {renderOrderStatusBadge(o.status)}
+                            {renderOrderStatusBadge(o.status, o.paymentStatus)}
                             <span className="text-xs text-slate-400">
                               Placed on: {new Date(o.createdAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                             </span>
@@ -1096,6 +1321,8 @@ export default function CustomerDetailPage() {
                               <div className="flex items-center gap-2 flex-wrap">
                                 <input
                                   type="number"
+                                  step="any"
+                                  min={0}
                                   placeholder="Discount ₹"
                                   value={discountInput}
                                   onChange={(e) => setDiscountInput(e.target.value)}
@@ -1103,6 +1330,8 @@ export default function CustomerDetailPage() {
                                 />
                                 <input
                                   type="number"
+                                  step="any"
+                                  min={0}
                                   placeholder="Delivery ₹"
                                   value={deliveryChargeInput}
                                   onChange={(e) => setDeliveryChargeInput(e.target.value)}
@@ -1111,9 +1340,16 @@ export default function CustomerDetailPage() {
                                 <button
                                   onClick={() => handleApproveOrder(o)}
                                   disabled={isSubmitting}
-                                  className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold cursor-pointer"
+                                  className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5"
                                 >
-                                  Save &amp; Bill
+                                  {isSubmitting ? (
+                                    <>
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                      <span>Saving...</span>
+                                    </>
+                                  ) : (
+                                    <span>Save &amp; Bill</span>
+                                  )}
                                 </button>
                                 <button
                                   onClick={() => setEditingPricingOrderId(null)}
@@ -1131,9 +1367,10 @@ export default function CustomerDetailPage() {
                                   setDeliveryChargeInput(String(o.deliveryCharge || ''));
                                   setDeliveryNoteInput(o.deliveryChargeNote || '');
                                 }}
-                                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
                               >
-                                ⚙️ Adjust Pricing &amp; Fees
+                                <Settings className="w-3.5 h-3.5" />
+                                <span>Adjust Pricing &amp; Fees</span>
                               </button>
                             )}
                           </div>
@@ -1147,10 +1384,19 @@ export default function CustomerDetailPage() {
                               <button
                                 onClick={() => handleApproveOrder(o)}
                                 disabled={isSubmitting}
-                                className="px-4 py-2 bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                                className="px-4 py-2 bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
                               >
-                                <span>✓</span>
-                                <span>Approve &amp; Generate Invoice</span>
+                                {isSubmitting ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>Approving...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Approve &amp; Generate Invoice</span>
+                                  </>
+                                )}
                               </button>
 
                               <button
@@ -1164,41 +1410,84 @@ export default function CustomerDetailPage() {
                           )}
 
                           {/* Stage 2: Record Payment */}
-                          {o.status === 'APPROVED' && o.paymentStatus !== 'PAID' && (
+                          {o.paymentStatus === 'PAID' ? (
+                            <div className="flex items-center gap-2">
+                              <span className="px-3.5 py-2 bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs">
+                                <CheckCircle className="w-3.5 h-3.5 text-emerald-700" />
+                                <span>3. Paid via {o.paymentMethod || 'UPI'}</span>
+                                {o.paymentRefNumber && <span className="font-mono text-[11px] text-emerald-800">({o.paymentRefNumber})</span>}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (paymentOrderId === o.id) {
+                                    setPaymentOrderId(null);
+                                  } else {
+                                    setPaymentOrderId(o.id);
+                                    setPaymentRefInput(o.paymentRefNumber || '');
+                                    if (o.paymentMethod) setPaymentMethodInput(o.paymentMethod as any);
+                                  }
+                                }}
+                                className="text-xs text-indigo-700 hover:text-indigo-900 font-bold underline cursor-pointer"
+                              >
+                                {paymentOrderId === o.id ? 'Close' : 'Edit Payment'}
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               onClick={() => {
-                                setPaymentOrderId(o.id);
-                                setPaymentRefInput(`UTR-${Date.now().toString().slice(-6)}`);
+                                if (paymentOrderId === o.id) {
+                                  setPaymentOrderId(null);
+                                } else {
+                                  setPaymentOrderId(o.id);
+                                  setPaymentRefInput(o.paymentRefNumber || `UTR-${Date.now().toString().slice(-6)}`);
+                                }
                               }}
                               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                             >
                               <CreditCard className="w-3.5 h-3.5" />
-                              <span>Record Customer Payment</span>
+                              <span>{paymentOrderId === o.id ? 'Close Payment Form' : 'Record Customer Payment'}</span>
                             </button>
                           )}
 
                           {/* Stage 3: Dispatch Courier */}
-                          {(o.status === 'APPROVED' || o.status === 'PAID') && (
+                          {(o.status === 'APPROVED' || o.status === 'PAID' || o.status === 'DISPATCHED' || o.paymentStatus === 'PAID') && (
                             <button
                               onClick={() => {
-                                setDispatchOrderId(o.id);
-                                setTrackingNumInput(o.trackingNumber || `BLD-${Math.floor(100000000 + Math.random() * 900000000)}`);
+                                if (dispatchOrderId === o.id) {
+                                  setDispatchOrderId(null);
+                                } else {
+                                  setDispatchOrderId(o.id);
+                                  setTrackingNumInput(o.trackingNumber || `BLD-${Math.floor(100000000 + Math.random() * 900000000)}`);
+                                  if (o.courierName) setCourierInput(o.courierName);
+                                  if (o.trackingUrl) setTrackingUrlInput(o.trackingUrl);
+                                }
                               }}
                               className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                             >
                               <Truck className="w-3.5 h-3.5" />
-                              <span>Dispatch Courier &amp; AWB</span>
+                              <span>{dispatchOrderId === o.id ? 'Close Courier Form' : o.trackingNumber ? 'Edit Courier & AWB' : 'Dispatch Courier & AWB'}</span>
                             </button>
                           )}
 
                           {/* Stage 4: Mark Delivered */}
                           {o.status === 'DISPATCHED' && (
                             <button
+                              disabled={isSubmitting}
                               onClick={() => handleConfirmDelivered(o)}
-                              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                             >
-                              <CheckCircle className="w-3.5 h-3.5" />
-                              <span>Confirm Delivered</span>
+                              {isSubmitting ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Confirming...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <CheckCircle className="w-3.5 h-3.5" />
+                                  <span>Confirm Delivered</span>
+                                </>
+                              )}
                             </button>
                           )}
 
@@ -1218,6 +1507,148 @@ export default function CustomerDetailPage() {
                             </a>
                           )}
                         </div>
+
+                        {/* Inline Drawer: Record Customer Payment */}
+                        {paymentOrderId === o.id && (
+                          <div className="bg-indigo-50/70 p-4 sm:p-5 rounded-2xl border border-indigo-200 space-y-3 animate-fadeIn">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-black text-indigo-950 flex items-center gap-2">
+                                <CreditCard className="w-4 h-4 text-indigo-700" />
+                                <span>Record Payment Receipt for {o.id}</span>
+                              </h4>
+                              <span className="text-xs font-bold text-indigo-900">
+                                Total Due: ₹{(o.finalPayableAmount ?? o.totalAmount).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Payment Method</label>
+                                <select
+                                  value={paymentMethodInput}
+                                  onChange={(e) => setPaymentMethodInput(e.target.value as any)}
+                                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold bg-white text-slate-900 focus:outline-indigo-600 shadow-2xs"
+                                >
+                                  <option value="UPI">UPI (Google Pay / PhonePe / Paytm / QR)</option>
+                                  <option value="NET_BANKING">Net Banking / NEFT / IMPS</option>
+                                  <option value="CARD">Debit / Credit Card</option>
+                                  <option value="COD">Cash On Delivery (COD)</option>
+                                  <option value="CASH">Direct Cash Payment</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Bank Reference / UTR Number</label>
+                                <input
+                                  type="text"
+                                  value={paymentRefInput}
+                                  onChange={(e) => setPaymentRefInput(e.target.value)}
+                                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900 bg-white focus:outline-indigo-600 shadow-2xs"
+                                  placeholder="e.g. UTR-982341203"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setPaymentOrderId(null)}
+                                className="px-3.5 py-1.5 text-slate-600 font-bold hover:bg-slate-200/70 rounded-xl text-xs transition-colors cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleRecordPayment(o)}
+                                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl font-extrabold text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                              >
+                                {isSubmitting ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>Verifying Payment...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Confirm Payment Received</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Inline Drawer: Dispatch Courier & AWB */}
+                        {dispatchOrderId === o.id && (
+                          <div className="bg-purple-50/70 p-4 sm:p-5 rounded-2xl border border-purple-200 space-y-3 animate-fadeIn">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-black text-purple-950 flex items-center gap-2">
+                                <Truck className="w-4 h-4 text-purple-700" />
+                                <span>Courier Dispatch &amp; Tracking for {o.id}</span>
+                              </h4>
+                              <span className="text-[11px] text-purple-700 font-bold">
+                                Recipient: {o.userName} ({o.userMobile})
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Courier Partner *</label>
+                                <input
+                                  type="text"
+                                  value={courierInput}
+                                  onChange={(e) => setCourierInput(e.target.value)}
+                                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-slate-900 focus:outline-purple-600 shadow-2xs"
+                                  placeholder="Blue Dart, Delhivery, DTDC, etc."
+                                />
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Tracking / AWB Number *</label>
+                                <input
+                                  type="text"
+                                  value={trackingNumInput}
+                                  onChange={(e) => setTrackingNumInput(e.target.value)}
+                                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900 bg-white focus:outline-purple-600 shadow-2xs"
+                                  placeholder="e.g. BLD-982341829"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-bold text-slate-700 block mb-1">Tracking Portal URL (Optional)</label>
+                                <input
+                                  type="text"
+                                  value={trackingUrlInput}
+                                  onChange={(e) => setTrackingUrlInput(e.target.value)}
+                                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-slate-900 focus:outline-purple-600 shadow-2xs"
+                                  placeholder="Auto-generated if left blank"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setDispatchOrderId(null)}
+                                className="px-3.5 py-1.5 text-slate-600 font-bold hover:bg-slate-200/70 rounded-xl text-xs transition-colors cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleDispatchOrder(o)}
+                                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl font-extrabold text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                              >
+                                {isSubmitting ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>Saving Dispatch...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Truck className="w-3.5 h-3.5" />
+                                    <span>Save Tracking &amp; Mark Dispatched</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -1402,9 +1833,10 @@ export default function CustomerDetailPage() {
                           <button
                             onClick={() => handleResolveRequest(r.id, 'RESOLVED')}
                             disabled={isSubmitting}
-                            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
                           >
-                            ✓ Approve &amp; Resolve
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Approve &amp; Resolve</span>
                           </button>
                           <button
                             onClick={() => handleResolveRequest(r.id, 'REJECTED')}
@@ -1441,10 +1873,19 @@ export default function CustomerDetailPage() {
                     <button
                       onClick={handleConvertCartToOrder}
                       disabled={isSubmitting}
-                      className="px-4 py-2.5 bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                      className="px-4 py-2.5 bg-gradient-to-r from-teal-700 to-emerald-600 hover:from-teal-800 hover:to-emerald-700 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Zap className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Convert Cart into Confirmed Order</span>
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Converting Cart...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Zap className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Convert Cart into Confirmed Order</span>
+                        </>
+                      )}
                     </button>
                   )}
                 </div>
@@ -1506,9 +1947,9 @@ export default function CustomerDetailPage() {
               <h3 className="text-base font-black text-slate-900">Edit Customer Profile &amp; Password</h3>
               <button
                 onClick={() => setEditUserModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-sm"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -1620,9 +2061,259 @@ export default function CustomerDetailPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-bold cursor-pointer"
+                  className="px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
                 >
-                  {isSubmitting ? 'Saving...' : 'Save Profile Changes'}
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving Profile...</span>
+                    </>
+                  ) : (
+                    <span>Save Profile Changes</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Create Consignment Order */}
+      {addOrderModalOpen && user && (
+        <div className="fixed inset-0 z-50 overflow-y-auto touch-scroll flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-900/60 backdrop-blur-sm animate-fadeInOverlay">
+          <div className="bg-white rounded-3xl w-full max-w-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-drawerSlideIn">
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-teal-900 to-emerald-900 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <Package className="w-5 h-5 text-teal-300" />
+                <div>
+                  <h3 className="font-extrabold text-base sm:text-lg">Create Consignment Order</h3>
+                  <p className="text-xs text-teal-200">
+                    For {user.name} ({user.mobile})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddOrderModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateManualOrder} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+              {/* Product Picker */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block">Add Products from Catalog</label>
+                <select
+                  onChange={(e) => {
+                    const prodId = e.target.value;
+                    if (!prodId) return;
+                    const prod = products.find((p) => p.id === prodId);
+                    if (!prod) return;
+
+                    const existingIdx = newOrderItems.findIndex((i) => i.id === prod.id);
+                    if (existingIdx >= 0) {
+                      const updated = [...newOrderItems];
+                      updated[existingIdx].qty += 1;
+                      setNewOrderItems(updated);
+                    } else {
+                      setNewOrderItems([
+                        ...newOrderItems,
+                        {
+                          id: prod.id,
+                          name: prod.name,
+                          price: prod.price,
+                          qty: 1,
+                          variant: prod.weight || undefined,
+                          image: prod.image,
+                        },
+                      ]);
+                    }
+                    e.target.value = '';
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-slate-900 focus:outline-teal-600 shadow-2xs"
+                  defaultValue=""
+                >
+                  <option value="" disabled>
+                    Select an Amway product to add to consignment...
+                  </option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — ₹{p.price.toLocaleString('en-IN')} {p.weight ? `(${p.weight})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Items Selected */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between font-bold text-slate-700">
+                  <span>Selected Products ({newOrderItems.length})</span>
+                  <span>
+                    Subtotal: ₹
+                    {newOrderItems.reduce((sum, item) => sum + item.price * item.qty, 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+
+                {newOrderItems.length === 0 ? (
+                  <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-300 rounded-2xl text-slate-400">
+                    No products added yet. Use the dropdown above to add products.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-48 overflow-y-auto border border-slate-200 rounded-2xl p-2.5 bg-slate-50/70">
+                    {newOrderItems.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-slate-200 gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {item.image && (
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              className="w-8 h-8 object-contain rounded border border-slate-100 p-0.5 shrink-0"
+                            />
+                          )}
+                          <div className="truncate">
+                            <p className="font-bold text-slate-900 truncate">{item.name}</p>
+                            <p className="text-slate-500 text-[11px]">₹{item.price.toLocaleString('en-IN')} each</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = [...newOrderItems];
+                                if (updated[idx].qty > 1) {
+                                  updated[idx].qty -= 1;
+                                  setNewOrderItems(updated);
+                                } else {
+                                  setNewOrderItems(newOrderItems.filter((_, i) => i !== idx));
+                                }
+                              }}
+                              className="px-2 py-0.5 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
+                            >
+                              -
+                            </button>
+                            <span className="px-2 py-0.5 font-bold text-slate-900">{item.qty}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = [...newOrderItems];
+                                updated[idx].qty += 1;
+                                setNewOrderItems(updated);
+                              }}
+                              className="px-2 py-0.5 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <span className="font-bold text-slate-900 w-16 text-right">
+                            ₹{(item.price * item.qty).toLocaleString('en-IN')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setNewOrderItems(newOrderItems.filter((_, i) => i !== idx))}
+                            className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                            title="Remove item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Pricing Adjustments */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Special Discount (₹)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={newOrderDiscount}
+                    onChange={(e) => setNewOrderDiscount(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                    placeholder="0"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Delivery / Fulfillment Fee (₹)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={newOrderDelivery}
+                    onChange={(e) => setNewOrderDelivery(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
+              {/* Summary Breakdown */}
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Catalog Subtotal:</span>
+                  <span>
+                    ₹{newOrderItems.reduce((sum, item) => sum + item.price * item.qty, 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                {Number(newOrderDiscount) > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-medium">
+                    <span>Discount Applied:</span>
+                    <span>-₹{Number(newOrderDiscount).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {Number(newOrderDelivery) > 0 && (
+                  <div className="flex justify-between text-blue-700 font-medium">
+                    <span>Fulfillment Fee:</span>
+                    <span>+₹{Number(newOrderDelivery).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-black text-slate-900 pt-1 border-t border-slate-200">
+                  <span>Final Total Payable:</span>
+                  <span className="text-teal-900 text-base">
+                    ₹{Math.max(
+                      0,
+                      newOrderItems.reduce((sum, item) => sum + item.price * item.qty, 0) -
+                        (Number(newOrderDiscount) || 0) +
+                        (Number(newOrderDelivery) || 0)
+                    ).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAddOrderModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || newOrderItems.length === 0}
+                  className="px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-75 disabled:cursor-not-allowed text-white rounded-xl font-bold cursor-pointer shadow-xs flex items-center gap-1.5"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Registering...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Package className="w-3.5 h-3.5" />
+                      <span>Register Consignment Order</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

@@ -4,13 +4,19 @@ import {
   getRequestsByUserId,
   createAccountRequest,
   resolveAccountRequest,
+  syncAccountRequestsFromSupabase,
 } from '../../../services/accountRequestService';
 import { verifyAdminRequest } from '../../../utils/adminAuth';
+import { isSupabaseConfigured } from '../../../utils/supabase';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    if (isSupabaseConfigured) {
+      await syncAccountRequestsFromSupabase();
+    }
+
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');
 

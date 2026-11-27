@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, ChevronDown, Check, Layers, Search, Folder, Tag, Sparkles, ArrowUpDown, SlidersHorizontal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Check, Layers, Search, Folder, Tag, Sparkles, ArrowUpDown, SlidersHorizontal, X } from 'lucide-react';
 import ProductCard from './ProductCard';
 import CategoryIcon from './CategoryIcon';
 import { CatalogProduct } from '../services/catalogService';
@@ -24,23 +24,26 @@ import {
 interface ProductsPageClientProps {
   initialProducts: CatalogProduct[];
   initialCategories?: GlobalCategory[];
+  initialStock?: Record<string, any>;
 }
 
 export default function ProductsPageClient({
   initialProducts,
   initialCategories = [],
+  initialStock = {},
 }: ProductsPageClientProps) {
   const router = useRouter();
   const [products] = useState<CatalogProduct[]>(initialProducts || []);
   const [categories, setCategories] = useState<GlobalCategory[]>(initialCategories);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedParentCategory, setSelectedParentCategory] = useState<string>('all');
+  const [selectedParentCategory, setSelectedParentCategory] = useState<string>('nutritional');
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'name'>('featured');
   const [showDropdown, setShowDropdown] = useState(false);
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [showMobileSubcategories, setShowMobileSubcategories] = useState(false);
-  const [stockMap, setStockMap] = useState<Record<string, any>>({});
+  const [isDesktopSubcategoriesOpen, setIsDesktopSubcategoriesOpen] = useState(false);
+  const [stockMap, setStockMap] = useState<Record<string, any>>(initialStock);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
@@ -97,6 +100,27 @@ export default function ProductsPageClient({
     return subcategoriesMap[selectedParentCategory] || [];
   }, [selectedParentCategory, subcategoriesMap]);
 
+  // Order maps for canonical subcategory and parent category sorting
+  const parentCategoryOrderMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    parentCategories.forEach((cat, idx) => {
+      const orderVal = typeof cat.order === 'number' ? cat.order : idx;
+      if (cat.id) map[cat.id.toLowerCase()] = orderVal;
+      if (cat.name) map[cat.name.toLowerCase()] = orderVal;
+    });
+    return map;
+  }, [parentCategories]);
+
+  const subcategoryOrderMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    categories.forEach((cat, idx) => {
+      const orderVal = typeof cat.order === 'number' ? cat.order : idx;
+      if (cat.id) map[cat.id.toLowerCase()] = orderVal;
+      if (cat.name) map[cat.name.toLowerCase()] = orderVal;
+    });
+    return map;
+  }, [categories]);
+
   // Fetch stock cache on client mount, restore session or read URL search params
   useEffect(() => {
     recordNavigationOrigin('/products', 'Products Catalog');
@@ -128,19 +152,14 @@ export default function ProductsPageClient({
         }
       }
 
-      // If no explicit query parameters were in URL, restore from saved catalog session
+      // If no explicit query parameters were in URL, restore filter preferences from saved catalog session
       if (!q && !cat) {
         const saved = getCatalogSession();
         if (saved) {
           if (saved.searchQuery) setSearchQuery(saved.searchQuery);
-          if (saved.parentCategory) setSelectedParentCategory(saved.parentCategory);
+          if (saved.parentCategory && saved.parentCategory !== 'all') setSelectedParentCategory(saved.parentCategory);
           if (saved.subcategory) setSelectedSubcategory(saved.subcategory);
           if (saved.sortBy) setSortBy(saved.sortBy);
-          if (saved.scrollY && saved.scrollY > 0) {
-            setTimeout(() => {
-              window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
-            }, 60);
-          }
         }
       }
     }
@@ -157,7 +176,7 @@ export default function ProductsPageClient({
 
   // Dynamic categories revalidation and sync
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 768 && selectedParentCategory === 'all') {
+    if (typeof window !== 'undefined' && selectedParentCategory === 'all') {
       setSelectedParentCategory('nutritional');
     }
 
@@ -226,7 +245,7 @@ export default function ProductsPageClient({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Autocomplete suggestions (min 2 chars, limit 6)
+  // Autocomplete suggestions (min 2 chars, limit 6) with in-stock priority
   const suggestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return [];
@@ -239,8 +258,14 @@ export default function ProductsPageClient({
         const skuMatch = (p.sku || p.id || '').toLowerCase().includes(q);
         return nameMatch || catMatch || parentMatch || skuMatch;
       })
+      .sort((a, b) => {
+        const isOutA = (stockMap[a.sku || a.id]?.status === 'OUT_OF_STOCK') || a.inStock === false;
+        const isOutB = (stockMap[b.sku || b.id]?.status === 'OUT_OF_STOCK') || b.inStock === false;
+        if (isOutA !== isOutB) return isOutA ? 1 : -1;
+        return 0;
+      })
       .slice(0, 6);
-  }, [products, searchQuery]);
+  }, [products, searchQuery, stockMap]);
 
   // Main filtered & sorted products for grid
   const filteredProducts = useMemo(() => {
@@ -291,12 +316,37 @@ export default function ProductsPageClient({
         return true;
       })
       .sort((a, b) => {
+        // Out of stock products should always go down to the bottom
+        const isOutA = (stockMap[a.sku || a.id]?.status === 'OUT_OF_STOCK') || a.inStock === false;
+        const isOutB = (stockMap[b.sku || b.id]?.status === 'OUT_OF_STOCK') || b.inStock === false;
+
+        if (isOutA !== isOutB) {
+          return isOutA ? 1 : -1;
+        }
+
         if (sortBy === 'price-asc') return a.price - b.price;
         if (sortBy === 'price-desc') return b.price - a.price;
         if (sortBy === 'name') return a.name.localeCompare(b.name);
-        return 0; // featured default order
+
+        // Default 'featured': Group products of the same subcategory together, sorted alphabetically within each subcategory
+        const parentA = (a.parentCategoryId || a.parentCategory || '').toLowerCase();
+        const parentB = (b.parentCategoryId || b.parentCategory || '').toLowerCase();
+        const pOrderA = parentCategoryOrderMap[parentA] ?? 999;
+        const pOrderB = parentCategoryOrderMap[parentB] ?? 999;
+        if (pOrderA !== pOrderB) return pOrderA - pOrderB;
+
+        const subA = (a.categoryId || a.category || '').toLowerCase();
+        const subB = (b.categoryId || b.category || '').toLowerCase();
+        const sOrderA = subcategoryOrderMap[subA] ?? 999;
+        const sOrderB = subcategoryOrderMap[subB] ?? 999;
+        if (sOrderA !== sOrderB) return sOrderA - sOrderB;
+
+        const catComp = (a.category || '').localeCompare(b.category || '');
+        if (catComp !== 0) return catComp;
+
+        return a.name.trim().localeCompare(b.name.trim());
       });
-  }, [products, selectedParentCategory, selectedSubcategory, searchQuery, sortBy, parentCategories, categories]);
+  }, [products, selectedParentCategory, selectedSubcategory, searchQuery, sortBy, parentCategories, categories, stockMap, parentCategoryOrderMap, subcategoryOrderMap]);
 
   const handleSelectSuggestion = (product: CatalogProduct) => {
     setShowDropdown(false);
@@ -313,27 +363,18 @@ export default function ProductsPageClient({
 
   return (
     <div className="space-y-3 sm:space-y-6 max-w-7xl mx-auto">
-      {/* 1. Page Header with Breadcrumbs (Desktop only - hidden on mobile to maximize product viewport) */}
-      <div className="hidden md:flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 pb-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1">
-            <Link href="/" className="hover:text-teal-700 transition-colors">Home</Link>
-            <span>/</span>
-            <span className="text-teal-900 font-bold">Products Catalog</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            Authentic Amway Products
-          </h1>
-        </div>
-
-        <div className="text-xs text-slate-500 font-medium">
-          Direct factory-sealed inventory • 100% genuine
-        </div>
-      </div>
-
-      {/* 2. Search Bar at the Top (with Live Autocomplete Dropdown) */}
+      {/* Search Bar at the Top (with Live Autocomplete & One-Click Submit to Reveal Products) */}
       <div ref={searchContainerRef} className="relative z-30">
-        <div className="relative flex items-center shadow-2xs sm:shadow-xs rounded-xl sm:rounded-2xl">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setShowDropdown(false);
+            if (typeof document !== 'undefined') {
+              (document.activeElement as HTMLElement)?.blur();
+            }
+          }}
+          className="relative flex items-center shadow-2xs sm:shadow-xs rounded-xl sm:rounded-2xl"
+        >
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
           <input
             type="text"
@@ -347,24 +388,43 @@ export default function ProductsPageClient({
               if (searchQuery.trim().length >= 2) setShowDropdown(true);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setShowDropdown(false);
+              if (e.key === 'Escape' || e.key === 'Enter') {
+                setShowDropdown(false);
+                if (e.key === 'Enter') {
+                  (e.target as HTMLElement).blur();
+                }
+              }
             }}
             placeholder="Search by product name, category, or goal..."
-            className="w-full pl-10 pr-20 py-2.5 sm:py-3.5 bg-white text-slate-900 placeholder-slate-400 rounded-xl sm:rounded-2xl text-sm font-medium shadow-2xs sm:shadow-sm border border-slate-200 focus:outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/15 transition-all"
+            className="w-full pl-10 pr-28 sm:pr-32 py-2.5 sm:py-3.5 bg-white text-slate-900 placeholder-slate-400 rounded-xl sm:rounded-2xl text-sm font-medium shadow-2xs sm:shadow-sm border border-slate-200 focus:outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-500/15 transition-all"
           />
-          {searchQuery && (
+
+          <div className="absolute right-1.5 sm:right-2.5 flex items-center gap-1">
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setShowDropdown(false);
+                }}
+                className="text-xs font-bold text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
             <button
-              onClick={() => {
-                setSearchQuery('');
-                setShowDropdown(false);
-              }}
-              className="absolute right-2 sm:right-3 text-xs font-bold text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-lg sm:rounded-xl transition-colors cursor-pointer"
-              aria-label="Clear search"
+              type="submit"
+              onClick={() => setShowDropdown(false)}
+              className="px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-teal-800 to-emerald-700 hover:from-teal-900 hover:to-emerald-800 text-white rounded-lg sm:rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-all shadow-2xs shrink-0"
+              title="Search products"
             >
-              Clear ✕
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span>Search</span>
             </button>
-          )}
-        </div>
+          </div>
+        </form>
 
         {/* Live Autocomplete Dropdown */}
         {showDropdown && searchQuery.trim().length >= 2 && (
@@ -372,8 +432,8 @@ export default function ProductsPageClient({
             {suggestions.length > 0 ? (
               <>
                 <div className="px-4 py-2 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between sticky top-0 z-10">
-                  <span>Matching Products</span>
-                  <span>{suggestions.length} suggestions</span>
+                  <span>Matching Suggestions</span>
+                  <span>{suggestions.length} items</span>
                 </div>
                 {suggestions.map((item) => (
                   <div
@@ -408,16 +468,24 @@ export default function ProductsPageClient({
 
                     <div className="text-right shrink-0">
                       <div className="text-xs font-black text-teal-900">
-                        ₹{item.price.toLocaleString('en-IN')}
+                        ₹{Math.round(item.price).toLocaleString('en-IN')}
                       </div>
                       {item.mrp > item.price && (
                         <div className="text-[10px] text-slate-400 line-through">
-                          MRP ₹{item.mrp.toLocaleString('en-IN')}
+                          MRP ₹{Math.round(item.mrp).toLocaleString('en-IN')}
                         </div>
                       )}
                     </div>
                   </div>
                 ))}
+
+                {/* Direct Close Dropdown to View Full Catalog */}
+                <div
+                  onClick={() => setShowDropdown(false)}
+                  className="p-2.5 bg-teal-50/90 hover:bg-teal-100 text-center text-xs font-bold text-teal-900 cursor-pointer transition-colors border-t border-teal-100 flex items-center justify-center gap-1.5 sticky bottom-0 z-10"
+                >
+                  <span>Show all {filteredProducts.length} filtered products in catalog →</span>
+                </div>
               </>
             ) : (
               <div className="p-5 text-center text-xs text-slate-500">
@@ -430,23 +498,11 @@ export default function ProductsPageClient({
 
       {/* 3. Category & Department Filters */}
       <div id="categories" className="space-y-2 sm:space-y-4">
-        {/* Mobile View: Ultra-Compact Icon Bubbles Ribbon */}
-        <div className="md:hidden bg-white/95 backdrop-blur-md rounded-xl p-1.5 border border-slate-200/90 shadow-2xs">
-          <div className="flex items-start gap-1.5 overflow-x-auto touch-scroll no-scrollbar py-0.5 px-0.5">
+        {/* Mobile View: Evenly Distributed 5-Column Responsive Category Tabs (No counts, no horizontal scroll) */}
+        <div className="md:hidden bg-white/95 backdrop-blur-md rounded-2xl p-2 border border-slate-200/90 shadow-2xs">
+          <div className="grid grid-cols-5 items-start justify-items-center w-full py-0.5 px-0.5 gap-1">
             {parentCategories.map((parent) => {
               const isActive = selectedParentCategory === parent.id;
-              const subs = subcategoriesMap[parent.id] || [];
-              const subIds = new Set(subs.map((s) => s.id));
-              const subNames = new Set(subs.map((s) => s.name.toLowerCase()));
-
-              const count = products.filter(
-                (p) =>
-                  p.parentCategoryId === parent.id ||
-                  (p.parentCategory && p.parentCategory.toLowerCase() === parent.name.toLowerCase()) ||
-                  p.categoryId === parent.id ||
-                  subIds.has(p.categoryId) ||
-                  (p.category && subNames.has(p.category.toLowerCase()))
-              ).length;
 
               return (
                 <button
@@ -456,11 +512,11 @@ export default function ProductsPageClient({
                     setSelectedSubcategory('all');
                     setShowMobileSubcategories(false);
                   }}
-                  className="flex flex-col items-center justify-start min-w-[56px] max-w-[64px] shrink-0 cursor-pointer group text-center focus:outline-none"
+                  className="w-full flex flex-col items-center justify-center cursor-pointer group text-center focus:outline-none px-0.5"
                 >
-                  {/* Icon Circle/Bubble */}
+                  {/* Icon Circle/Bubble (Clean - No number badges) */}
                   <div
-                    className={`relative w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 ${
+                    className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-200 ${
                       isActive
                         ? 'bg-teal-900 text-white shadow-md ring-2 ring-teal-600/40 scale-105'
                         : 'bg-teal-50/70 hover:bg-teal-100 text-teal-800 border border-slate-200/80 shadow-2xs'
@@ -472,20 +528,11 @@ export default function ProductsPageClient({
                       icon={parent.icon}
                       className="w-5 h-5 shrink-0"
                     />
-                    {count > 0 && (
-                      <span
-                        className={`absolute -top-1 -right-1 text-[9px] font-black rounded-full h-3.5 min-w-[14px] px-0.5 flex items-center justify-center border border-white shadow-2xs ${
-                          isActive ? 'bg-amber-400 text-slate-950' : 'bg-teal-800 text-white'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    )}
                   </div>
 
-                  {/* Caption underneath */}
+                  {/* Caption underneath - clean 2-line wrap with zero cutoffs */}
                   <span
-                    className={`text-[11px] mt-1 leading-tight line-clamp-1 w-full truncate transition-colors ${
+                    className={`text-[10px] mt-1 leading-3 line-clamp-2 min-h-[24px] w-full text-center transition-colors break-words px-0.5 ${
                       isActive
                         ? 'font-black text-teal-950'
                         : 'font-semibold text-slate-600'
@@ -509,8 +556,8 @@ export default function ProductsPageClient({
               disabled={!canScrollDeptLeft}
               className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer ${
                 canScrollDeptLeft
-                  ? 'bg-slate-100 hover:bg-teal-50 text-teal-800 border border-slate-200 shadow-2xs'
-                  : 'text-slate-300 opacity-20 pointer-events-none'
+                  ? 'bg-slate-100 hover:bg-teal-50 text-teal-800 border border-slate-200 shadow-2xs opacity-100'
+                  : 'opacity-0 pointer-events-none'
               }`}
               title="Scroll categories left"
               aria-label="Scroll categories left"
@@ -522,31 +569,8 @@ export default function ProductsPageClient({
             <div
               ref={deptBarRef}
               onScroll={checkDeptScroll}
-              className="flex-1 flex items-center gap-2 overflow-x-auto touch-scroll no-scrollbar scroll-smooth pb-0.5"
+              className="flex-1 flex items-center justify-center gap-2 overflow-x-auto touch-scroll no-scrollbar scroll-smooth pb-0.5"
             >
-              {/* All Products Tab */}
-              <button
-                onClick={() => {
-                  setSelectedParentCategory('all');
-                  setSelectedSubcategory('all');
-                }}
-                className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                  selectedParentCategory === 'all'
-                    ? 'bg-teal-900 text-white shadow-sm ring-2 ring-teal-700/20'
-                    : 'bg-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Layers className="w-4 h-4 shrink-0" />
-                <span>All Departments</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                    selectedParentCategory === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
-                  }`}
-                >
-                  {products.length}
-                </span>
-              </button>
-
               {/* Parent Categories */}
               {parentCategories.map((parent) => {
                 const subs = subcategoriesMap[parent.id] || [];
@@ -570,6 +594,7 @@ export default function ProductsPageClient({
                     onClick={() => {
                       setSelectedParentCategory(parent.id);
                       setSelectedSubcategory('all');
+                      setIsDesktopSubcategoriesOpen(false);
                     }}
                     className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                       isActive
@@ -589,7 +614,7 @@ export default function ProductsPageClient({
                       </span>
                     )}
                     {count === 0 && (
-                      <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-400 font-medium">
+                      <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-400 font-medium">
                         Soon
                       </span>
                     )}
@@ -605,8 +630,8 @@ export default function ProductsPageClient({
               disabled={!canScrollDeptRight}
               className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer ${
                 canScrollDeptRight
-                  ? 'bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 shadow-2xs'
-                  : 'text-slate-300 opacity-20 pointer-events-none'
+                  ? 'bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 shadow-2xs opacity-100'
+                  : 'opacity-0 pointer-events-none'
               }`}
               title="Scroll categories right"
               aria-label="Scroll categories right"
@@ -616,97 +641,110 @@ export default function ProductsPageClient({
           </div>
         </div>
 
-        {/* Tier 2: Subcategories (Desktop Only - on mobile, collapsed into Filter button below) */}
+        {/* Tier 2: Subcategories (Desktop Only - collapsed by default, expandable on demand) */}
         {selectedParentCategory !== 'all' && activeSubcategories.length > 0 && (
           <div className="hidden md:block space-y-2 animate-fadeInOverlay">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsDesktopSubcategoriesOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-teal-50 hover:text-teal-900 border border-slate-200 hover:border-teal-300 shadow-2xs transition-all cursor-pointer"
+              >
                 <Folder className="w-3.5 h-3.5 text-teal-700" />
                 <span>
-                  {activeParentCategoryObj?.name || 'Department'} Subcategories:
+                  Filter by {activeParentCategoryObj?.name || 'Department'} Subcategories ({activeSubcategories.length})
                 </span>
-              </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-200 ${
+                    isDesktopSubcategoriesOpen ? 'rotate-180 text-teal-800' : ''
+                  }`}
+                />
+              </button>
+
               {selectedSubcategory !== 'all' && (
                 <button
                   onClick={() => setSelectedSubcategory('all')}
-                  className="text-[11px] font-bold text-teal-800 hover:underline cursor-pointer"
+                  className="text-xs font-bold text-teal-800 hover:underline cursor-pointer inline-flex items-center gap-1"
                 >
-                  View All {activeParentCategoryObj?.name || ''} (Reset ✕)
+                  <span>View All {activeParentCategoryObj?.name || ''}</span>
+                  <span className="inline-flex items-center gap-0.5 text-teal-600">(Reset <X className="w-2.5 h-2.5 inline" />)</span>
                 </button>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* All in department button */}
-              <button
-                onClick={() => setSelectedSubcategory('all')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                  selectedSubcategory === 'all'
-                    ? 'bg-teal-800 text-white shadow-xs scale-102 ring-2 ring-teal-600/30'
-                    : 'bg-white hover:bg-teal-50 text-slate-700 border border-slate-200 hover:border-teal-300 shadow-2xs'
-                }`}
-              >
-                <Tag className="w-3 h-3" />
-                <span>All {activeParentCategoryObj?.name || ''}</span>
-              </button>
+            {isDesktopSubcategoriesOpen && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 animate-fadeInOverlay">
+                {/* All in department button */}
+                <button
+                  onClick={() => setSelectedSubcategory('all')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                    selectedSubcategory === 'all'
+                      ? 'bg-teal-800 text-white shadow-xs scale-102 ring-2 ring-teal-600/30'
+                      : 'bg-white hover:bg-teal-50 text-slate-700 border border-slate-200 hover:border-teal-300 shadow-2xs'
+                  }`}
+                >
+                  <Tag className="w-3 h-3" />
+                  <span>All {activeParentCategoryObj?.name || ''}</span>
+                </button>
 
-              {/* Subcategory Pills */}
-              {activeSubcategories.map((sub) => {
-                const count = products.filter(
-                  (p) =>
-                    p.categoryId === sub.id ||
-                    (p.category &&
-                      (p.category.toLowerCase() === sub.name.toLowerCase() ||
-                        p.category.toLowerCase().includes(sub.name.toLowerCase()) ||
-                        sub.name.toLowerCase().includes(p.category.toLowerCase())))
-                ).length;
+                {/* Subcategory Pills */}
+                {activeSubcategories.map((sub) => {
+                  const count = products.filter(
+                    (p) =>
+                      p.categoryId === sub.id ||
+                      (p.category &&
+                        (p.category.toLowerCase() === sub.name.toLowerCase() ||
+                          p.category.toLowerCase().includes(sub.name.toLowerCase()) ||
+                          sub.name.toLowerCase().includes(p.category.toLowerCase())))
+                  ).length;
 
-                const isActive = selectedSubcategory === sub.id;
+                  const isActive = selectedSubcategory === sub.id;
 
-                return (
-                  <button
-                    key={sub.id}
-                    onClick={() => setSelectedSubcategory(sub.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-teal-800 text-white shadow-xs scale-102 ring-2 ring-teal-600/30'
-                        : 'bg-white hover:bg-teal-50 text-slate-700 border border-slate-200 hover:border-teal-300 shadow-2xs'
-                    }`}
-                  >
-                    <CategoryIcon id={sub.id} name={sub.name} className="w-3.5 h-3.5 shrink-0" />
-                    <span>{sub.name}</span>
-                    <span
-                      className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  return (
+                    <button
+                      key={sub.id}
+                      onClick={() => setSelectedSubcategory(sub.id)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-teal-800 text-white shadow-xs scale-102 ring-2 ring-teal-600/30'
+                          : 'bg-white hover:bg-teal-50 text-slate-700 border border-slate-200 hover:border-teal-300 shadow-2xs'
                       }`}
                     >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <CategoryIcon id={sub.id} name={sub.name} className="w-3.5 h-3.5 shrink-0" />
+                      <span>{sub.name}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                          isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* 4. Toolbar: Mobile Super-Compact Single Row vs Desktop Full-Width Card */}
-      {/* 4A. Mobile View: Streamlined Count + Filter & Sort Icons */}
-      <div className="sm:hidden flex items-center justify-between gap-2 px-1">
+      {/* 4A. Mobile & Portrait Tablet View: Streamlined Count + Filter & Sort Icons */}
+      <div className="md:hidden flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
           <span className="text-xs font-bold text-slate-800">
             <strong className="text-teal-900 font-extrabold">{filteredProducts.length}</strong> Products
           </span>
           {selectedSubcategory !== 'all' && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-teal-50 text-teal-900 border border-teal-200 px-2 py-0.5 rounded-full truncate max-w-[130px]">
+            <span className="inline-flex items-center gap-1 text-xs font-bold bg-teal-50 text-teal-900 border border-teal-200 px-2 py-0.5 rounded-full truncate max-w-[130px]">
               <span className="truncate">{categories.find((c) => c.id === selectedSubcategory)?.name}</span>
               <button
                 type="button"
                 onClick={() => setSelectedSubcategory('all')}
-                className="text-teal-700 hover:text-rose-600 font-bold ml-0.5 cursor-pointer"
+                className="text-teal-700 hover:text-rose-600 font-bold ml-0.5 cursor-pointer flex items-center"
                 title="Remove subcategory filter"
               >
-                ✕
+                <X className="w-3 h-3" />
               </button>
             </span>
           )}
@@ -714,11 +752,11 @@ export default function ProductsPageClient({
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="inline-flex items-center gap-1 text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-full truncate max-w-[100px] cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-full truncate max-w-[110px] cursor-pointer"
               title="Clear search filter"
             >
               <span className="truncate">&ldquo;{searchQuery}&rdquo;</span>
-              <span>✕</span>
+              <X className="w-3 h-3" />
             </button>
           )}
         </div>
@@ -796,7 +834,7 @@ export default function ProductsPageClient({
 
       {/* 4B. Mobile Collapsed Subcategories Drawer/Pill Track (Only shown when Filter is tapped) */}
       {selectedParentCategory !== 'all' && activeSubcategories.length > 0 && showMobileSubcategories && (
-        <div className="sm:hidden flex items-center gap-1.5 overflow-x-auto touch-scroll no-scrollbar py-1 animate-fadeInOverlay px-0.5">
+        <div className="md:hidden flex items-center gap-1.5 overflow-x-auto touch-scroll no-scrollbar py-1 animate-fadeInOverlay px-0.5">
           <button
             onClick={() => {
               setSelectedSubcategory('all');
@@ -834,7 +872,7 @@ export default function ProductsPageClient({
       )}
 
       {/* 4C. Desktop View: Full Results Count & Sorting Card */}
-      <div className="hidden sm:flex items-center justify-between gap-3 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xs">
+      <div className="hidden md:flex items-center justify-between gap-3 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xs">
         <div className="text-xs font-semibold text-slate-700 flex items-center gap-2 flex-wrap">
           <span>
             Showing <strong className="text-teal-800 font-bold">{filteredProducts.length}</strong> Products
@@ -855,15 +893,16 @@ export default function ProductsPageClient({
               Filter: &ldquo;{searchQuery}&rdquo;
             </span>
           )}
-          {(selectedParentCategory !== 'all' || selectedSubcategory !== 'all') && (
+          {(selectedParentCategory !== 'nutritional' || selectedSubcategory !== 'all') && (
             <button
               onClick={() => {
-                setSelectedParentCategory('all');
+                setSelectedParentCategory('nutritional');
                 setSelectedSubcategory('all');
               }}
-              className="text-xs text-rose-600 hover:underline font-bold ml-1 cursor-pointer"
+              className="text-xs text-rose-600 hover:underline font-bold ml-1 cursor-pointer inline-flex items-center gap-1"
             >
-              Reset all filters ✕
+              <span>Reset filters</span>
+              <X className="w-3 h-3" />
             </button>
           )}
         </div>
@@ -918,7 +957,7 @@ export default function ProductsPageClient({
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 md:gap-6">
           {filteredProducts.map((product) => {
             const stockInfo = stockMap[product.sku || product.id];
-            const stockStatus = stockInfo?.status || 'IN_STOCK';
+            const stockStatus = stockInfo?.status || (product.inStock === false ? 'OUT_OF_STOCK' : 'IN_STOCK');
             return (
               <ProductCard
                 key={product.id}
@@ -967,12 +1006,12 @@ export default function ProductsPageClient({
           <button
             onClick={() => {
               setSearchQuery('');
-              setSelectedParentCategory('all');
+              setSelectedParentCategory('nutritional');
               setSelectedSubcategory('all');
             }}
             className="px-4 py-2 bg-teal-800 text-white rounded-xl text-xs font-bold hover:bg-teal-900 transition-colors cursor-pointer"
           >
-            Clear Filters &amp; View All Products
+            Clear Filters &amp; View Catalog
           </button>
         </div>
       )}

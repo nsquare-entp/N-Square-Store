@@ -45,6 +45,10 @@ export default function ProductGalleryClient({ product }: ProductGalleryClientPr
 
   const containerRef = useRef<HTMLDivElement>(null);
   const thumbStripRef = useRef<HTMLDivElement>(null);
+  const thumbRefs = useRef<{ [key: number]: HTMLButtonElement | null }>({});
+  const swipeStartXRef = useRef<number>(0);
+  const swipeStartYRef = useRef<number>(0);
+  const isSwipingRef = useRef<boolean>(false);
 
   // Reset zoom & pan when image changes
   const resetZoom = useCallback(() => {
@@ -142,26 +146,70 @@ export default function ProductGalleryClient({ product }: ProductGalleryClientPr
     setIsDragging(false);
   };
 
-  // Touch Drag to Pan
+  // Touch Drag to Pan (when zoomed) & Swipe between images (when normal)
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (zoom <= 1 || e.touches.length !== 1) return;
-    setIsDragging(true);
+    if (e.touches.length !== 1) return;
     const touch = e.touches[0];
-    setDragStart({ x: touch.clientX - pan.x, y: touch.clientY - pan.y });
+    if (zoom > 1) {
+      setIsDragging(true);
+      setDragStart({ x: touch.clientX - pan.x, y: touch.clientY - pan.y });
+    } else {
+      swipeStartXRef.current = touch.clientX;
+      swipeStartYRef.current = touch.clientY;
+      isSwipingRef.current = false;
+    }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!isDragging || zoom <= 1 || e.touches.length !== 1) return;
+    if (e.touches.length !== 1) return;
     const touch = e.touches[0];
-    setPan({
-      x: touch.clientX - dragStart.x,
-      y: touch.clientY - dragStart.y,
-    });
+    if (zoom > 1 && isDragging) {
+      setPan({
+        x: touch.clientX - dragStart.x,
+        y: touch.clientY - dragStart.y,
+      });
+    } else if (zoom <= 1) {
+      const diffX = touch.clientX - swipeStartXRef.current;
+      const diffY = touch.clientY - swipeStartYRef.current;
+      if (Math.abs(diffX) > 10 && Math.abs(diffX) > Math.abs(diffY)) {
+        isSwipingRef.current = true;
+      }
+    }
   };
 
-  const handleTouchEnd = () => {
-    setIsDragging(false);
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (zoom > 1) {
+      setIsDragging(false);
+      return;
+    }
+    if (imagesList.length <= 1) return;
+    const touch = e.changedTouches[0];
+    const diffX = touch.clientX - swipeStartXRef.current;
+    const diffY = touch.clientY - swipeStartYRef.current;
+
+    if (Math.abs(diffX) > 30 && Math.abs(diffX) > Math.abs(diffY)) {
+      if (diffX < 0) {
+        handleNextImage();
+      } else {
+        handlePrevImage();
+      }
+    }
   };
+
+  // Auto-center thumbnail in gallery footer on activeIdx change
+  useEffect(() => {
+    const activeEl = thumbRefs.current[activeIdx];
+    const container = thumbStripRef.current;
+    if (activeEl && container) {
+      const containerWidth = container.clientWidth;
+      const thumbLeft = activeEl.offsetLeft;
+      const thumbWidth = activeEl.clientWidth;
+      container.scrollTo({
+        left: Math.max(0, thumbLeft - containerWidth / 2 + thumbWidth / 2),
+        behavior: 'smooth',
+      });
+    }
+  }, [activeIdx]);
 
   // Add to cart from gallery view
   const handleAddToCart = () => {
@@ -357,13 +405,16 @@ export default function ProductGalleryClient({ product }: ProductGalleryClientPr
         <div className="w-full max-w-4xl mx-auto overflow-hidden">
           <div
             ref={thumbStripRef}
-            className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto touch-scroll py-2 px-2 no-scrollbar justify-center"
+            className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto touch-scroll py-2 px-4 no-scrollbar justify-start sm:justify-center w-full"
           >
             {imagesList.map((img, idx) => {
               const isActive = activeIdx === idx;
               return (
                 <button
                   key={idx}
+                  ref={(el) => {
+                    thumbRefs.current[idx] = el;
+                  }}
                   type="button"
                   onClick={() => handleSelectImage(idx)}
                   className={`relative w-13 h-13 sm:w-15 sm:h-15 shrink-0 rounded-2xl p-1.5 transition-all cursor-pointer bg-white flex items-center justify-center ${

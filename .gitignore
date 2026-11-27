@@ -34,6 +34,7 @@ amway-store/public/data/
 *.pdf
 *.csv
 *.py
+!add_amway_product.py
 Business Suff/
 Product PDFs/
 product_images/
@@ -44,3 +45,6 @@ index.html
 # OS Files
 .DS_Store
 Thumbs.db
+
+__pycache__/
+Sellection Process/

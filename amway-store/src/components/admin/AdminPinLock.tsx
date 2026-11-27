@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import { Loader2, Lock, Delete, ArrowLeft } from 'lucide-react';
 
 interface AdminPinLockProps {
   onUnlock: () => void;
@@ -144,8 +145,8 @@ export default function AdminPinLock({ onUnlock }: AdminPinLockProps) {
       >
         {/* Lock Header */}
         <div className="text-center space-y-2 mb-6">
-          <div className="w-14 h-14 rounded-2xl bg-teal-800 text-white flex items-center justify-center text-2xl mx-auto shadow-lg shadow-teal-900/30">
-            🔒
+          <div className="w-14 h-14 rounded-2xl bg-teal-800 text-white flex items-center justify-center mx-auto shadow-lg shadow-teal-900/30">
+            <Lock className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-black text-slate-900 tracking-tight">Admin Command Center</h1>
           <p className="text-xs text-slate-500 max-w-xs mx-auto">
@@ -179,9 +180,9 @@ export default function AdminPinLock({ onUnlock }: AdminPinLockProps) {
         {/* Error / Loading Feedback */}
         <div className="min-h-[24px] text-center mb-4">
           {isVerifying ? (
-            <span className="text-xs text-teal-700 font-bold flex items-center justify-center gap-1.5 animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-teal-600"></span>
-              Verifying PIN credentials...
+            <span className="text-xs text-teal-700 font-bold flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+              <span>Verifying PIN credentials...</span>
             </span>
           ) : error ? (
             <span className="text-xs text-rose-600 font-bold block">{error}</span>
@@ -223,10 +224,10 @@ export default function AdminPinLock({ onUnlock }: AdminPinLockProps) {
             type="button"
             disabled={isVerifying}
             onClick={handleKeypadBackspace}
-            className="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-base font-bold transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50"
+            className="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50"
             title="Backspace"
           >
-            ⌫
+            <Delete className="w-5 h-5" />
           </button>
         </div>
 
@@ -234,9 +235,9 @@ export default function AdminPinLock({ onUnlock }: AdminPinLockProps) {
         <div className="pt-4 border-t border-slate-100 text-center">
           <Link
             href="/"
-            className="text-xs font-bold text-slate-400 hover:text-slate-700 transition-colors inline-flex items-center gap-1"
+            className="text-xs font-bold text-slate-400 hover:text-slate-700 transition-colors inline-flex items-center gap-1.5"
           >
-            <span>←</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
             <span>Return to N-Square Store</span>
           </Link>
         </div>

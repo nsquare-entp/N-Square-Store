@@ -53,10 +53,11 @@ export async function syncAccountRequestsFromSupabase(): Promise<AccountUpdateRe
   if (!isSupabaseConfigured) return getAllAccountRequests();
   try {
     const { data, error } = await supabase.from('account_requests').select('*').order('created_at', { ascending: false });
-    if (error || !data || data.length === 0) {
+    if (error) {
+      console.warn('[AccountRequestService] Supabase sync note:', error.message);
       return getAllAccountRequests();
     }
-    const mapped = data.map(mapRowToRequest);
+    const mapped = (data || []).map(mapRowToRequest);
     globalThis.__nsquare_account_requests_cache__ = mapped;
     lastRequestsSyncTimestamp = Date.now();
 

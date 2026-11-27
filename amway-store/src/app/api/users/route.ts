@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getAllUsers, createUser, updateUser, deleteUser, getUserById } from '../../../services/userService';
+import { getAllUsers, createUser, updateUser, deleteUser, getUserById, syncUsersFromSupabase } from '../../../services/userService';
 import { verifyAdminRequest } from '../../../utils/adminAuth';
+import { isSupabaseConfigured } from '../../../utils/supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +10,11 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const isAdmin = verifyAdminRequest(request);
+
+    // In production deployment / when Supabase is configured, ensure data is queried directly from database
+    if (isSupabaseConfigured) {
+      await syncUsersFromSupabase();
+    }
 
     if (id) {
       const user = getUserById(id);

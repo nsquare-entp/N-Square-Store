@@ -66,7 +66,7 @@ function saveCache() {
  * Fetch live stock from Amway India official web with strict 3.5s timeout
  */
 export async function fetchLiveStockFromAmway(sku: string): Promise<StockInfo> {
-  const url = `https://www.amway.in/nutrilite/p/${sku}`;
+  const url = `https://www.amway.in/p/${sku}`;
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);
@@ -117,23 +117,38 @@ export async function fetchLiveStockFromAmway(sku: string): Promise<StockInfo> {
       return discontinuedInfo;
     }
 
-    const escapedSku = sku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const skuBlockRegex = new RegExp(`"stock":\\{([^}]+)\\}[^}]*"url":"[^"]*${escapedSku}`, 'i');
-    const m = html.match(skuBlockRegex);
-
     let stockLevel: number | null = null;
     let stockStatus = 'inStock';
 
-    if (m) {
-      const stockInner = m[1];
-      const levelMatch = stockInner.match(/"stockLevel":(\d+)/);
-      const statusMatch = stockInner.match(/"stockLevelStatus":"([^"]+)"/);
-      if (levelMatch) stockLevel = parseInt(levelMatch[1], 10);
-      if (statusMatch) stockStatus = statusMatch[1];
-    } else {
-      const ogMatch = html.match(/property="og:availability"\s+content="([^"]+)"/i);
-      if (ogMatch) {
-        stockStatus = ogMatch[1];
+    // 1. Precise extraction from official __NEXT_DATA__
+    const nextMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+    if (nextMatch) {
+      try {
+        const nextData = JSON.parse(nextMatch[1]);
+        const prod = nextData.props?.initialStateOrStore?.PDPState?.productData;
+        if (prod?.stock) {
+          if (prod.stock.stockLevelStatus) stockStatus = prod.stock.stockLevelStatus;
+          if (prod.stock.stockLevel !== undefined) stockLevel = prod.stock.stockLevel;
+        }
+      } catch (e) {}
+    }
+
+    // 2. Secondary regex fallback
+    if (stockLevel === null) {
+      const escapedSku = sku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const skuBlockRegex = new RegExp(`"stock":\\{([^}]+)\\}[^}]*"url":"[^"]*${escapedSku}`, 'i');
+      const m = html.match(skuBlockRegex);
+      if (m) {
+        const stockInner = m[1];
+        const levelMatch = stockInner.match(/"stockLevel":(\d+)/);
+        const statusMatch = stockInner.match(/"stockLevelStatus":"([^"]+)"/);
+        if (levelMatch) stockLevel = parseInt(levelMatch[1], 10);
+        if (statusMatch) stockStatus = statusMatch[1];
+      } else {
+        const ogMatch = html.match(/property="og:availability"\s+content="([^"]+)"/i);
+        if (ogMatch) {
+          stockStatus = ogMatch[1];
+        }
       }
     }
 

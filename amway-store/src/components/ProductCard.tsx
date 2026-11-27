@@ -12,6 +12,11 @@ interface ProductCardProps {
   stockStatus?: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
 }
 
+function cleanNetContent(weight?: string): string {
+  if (!weight) return '';
+  return weight.replace(/\s*\([0-9a-zA-Z_-]+(?:ID|SKU)?\)\s*/gi, '').trim();
+}
+
 export default function ProductCard({ product, stockStatus = 'IN_STOCK' }: ProductCardProps) {
   const addItem = useCartStore((state) => state.addItem);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
@@ -50,19 +55,24 @@ export default function ProductCard({ product, stockStatus = 'IN_STOCK' }: Produ
       name: product.name,
       price: currentVariant.price,
       mrp: currentVariant.mrp,
-      image: product.image,
+      image: currentVariant.image || product.image,
       variant: currentVariant.weight,
     });
   };
 
-  const discountPercent = currentVariant.mrp > currentVariant.price
-    ? Math.round(((currentVariant.mrp - currentVariant.price) / currentVariant.mrp) * 100)
+  const currentPrice = Math.round(currentVariant.price);
+  const currentMrp = Math.round(currentVariant.mrp);
+  const currentSavings = Math.round(currentVariant.savings || (currentMrp > currentPrice ? currentMrp - currentPrice : 0));
+
+  const discountPercent = currentMrp > currentPrice
+    ? Math.round(((currentMrp - currentPrice) / currentMrp) * 100)
     : 0;
 
-  const currentImage = product.images?.[activeImgIdx] || product.image;
+  const variantImages = (currentVariant.images && currentVariant.images.length > 0)
+    ? currentVariant.images
+    : (product.images && product.images.length > 0 ? product.images : [currentVariant.image || product.image]);
 
-  // Format clean customer-friendly category label
-  const displayCategory = product.category || product.parentCategory || 'Nutritional';
+  const currentImage = variantImages[activeImgIdx] || currentVariant.image || product.image;
 
   return (
     <div className="group relative flex flex-col justify-between bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 hover:border-teal-400 shadow-xs hover:shadow-xl transition-all duration-300 overflow-hidden h-full">
@@ -113,8 +123,8 @@ export default function ProductCard({ product, stockStatus = 'IN_STOCK' }: Produ
 
         {/* Multi-angle Mini Thumbnails */}
         <div className="hidden sm:flex gap-1.5 justify-center py-1 min-h-[32px] px-2 overflow-x-auto no-scrollbar">
-          {product.images && product.images.length > 1 ? (
-            product.images.map((img, idx) => (
+          {variantImages && variantImages.length > 1 ? (
+            variantImages.map((img, idx) => (
               <button
                 key={idx}
                 onClick={(e) => {
@@ -136,86 +146,73 @@ export default function ProductCard({ product, stockStatus = 'IN_STOCK' }: Produ
         </div>
       </div>
 
-      {/* Product Details Section */}
-      <div className="px-2.5 sm:px-4 pt-1 flex-1 flex flex-col justify-between">
-        <div>
-          {/* Category & Weight Tags */}
-          <div className="flex items-center justify-between gap-1 mb-1">
-            <span className="text-xs font-bold text-teal-800 uppercase tracking-wider bg-teal-50 px-1.5 sm:px-2 py-0.5 rounded-md truncate max-w-[95px] sm:max-w-[150px]">
-              {displayCategory}
-            </span>
-            <span className="text-xs text-slate-500 font-semibold shrink-0">
-              {currentVariant.weight}
-            </span>
-          </div>
-
-          {/* Product Name */}
+      {/* Product Details Section (Clean: Product Name, Sizes, Price, Add to Cart) */}
+      <div className="px-2.5 sm:px-4 pt-1.5 flex-1 flex flex-col justify-between">
+        <div className="space-y-1">
+          {/* Product Name (Full Title Display - No Truncation) */}
           <Link
             href={`/product/${product.id}`}
             onClick={handleProductClick}
             className="block group-hover:text-teal-700 transition-colors"
           >
-            <h3 className="font-bold text-xs sm:text-sm text-slate-900 line-clamp-2 min-h-[2.4rem] leading-snug mb-1" title={product.name}>
+            <h3
+              className="font-bold text-xs sm:text-sm text-slate-900 leading-snug break-words"
+              title={product.name}
+            >
               {product.name}
             </h3>
           </Link>
 
-          {/* Official Description (visible on tablet/desktop, trimmed on mobile for clean 2-col cards) */}
-          <p className="hidden sm:block text-xs text-slate-500 line-clamp-2 min-h-[2rem] leading-relaxed mb-2">
-            {product.usp || 'Authentic Amway formulation with verified factory sealed packaging.'}
-          </p>
-
-          {/* Interactive Pack Size / Quantity Chips (Grouped Variants) */}
+          {/* Interactive Pack Size / Quantity Chips (Grouped Variants - Clean without SKU) */}
           {variants.length > 1 && (
-            <div className="mb-2">
-              <div className="text-xs font-bold text-slate-400 mb-1 hidden sm:block">Available Sizes:</div>
-              <div className="flex flex-wrap items-center gap-1 py-0.5">
-                {variants.map((v, vIdx) => {
-                  const isSelected = selectedVariantIdx === vIdx;
-                  return (
-                    <button
-                      key={v.sku || vIdx}
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setSelectedVariantIdx(vIdx);
-                      }}
-                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                        isSelected
-                          ? 'bg-teal-900 text-white shadow-xs border border-teal-900 ring-2 ring-teal-600/30 font-extrabold'
-                          : 'bg-slate-100 hover:bg-teal-50 text-slate-700 border border-slate-200 hover:border-teal-300'
-                      }`}
-                      title={`Select ${v.weight} - ₹${v.price}`}
-                    >
-                      {v.weight}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex flex-wrap items-center gap-1 pt-1 pb-1">
+              {variants.map((v, vIdx) => {
+                const isSelected = selectedVariantIdx === vIdx;
+                const displayWeight = cleanNetContent(v.weight) || v.weight;
+                return (
+                  <button
+                    key={v.sku || vIdx}
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSelectedVariantIdx(vIdx);
+                      setActiveImgIdx(0);
+                    }}
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-teal-900 text-white font-extrabold shadow-2xs'
+                        : 'bg-slate-100 hover:bg-teal-50 text-slate-700 border border-slate-200'
+                    }`}
+                    title={`Select ${displayWeight} - ₹${Math.round(v.price)}`}
+                  >
+                    {displayWeight}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
 
         {/* Pricing & Add To Cart Button Area */}
-        <div className="pt-2 pb-2.5 sm:pb-4 border-t border-slate-100">
+        <div className="pt-2 pb-2.5 sm:pb-3.5 border-t border-slate-100 mt-1">
           {/* Mobile Layout (< sm): Compact row with Price on Left, Quick Add Icon on Right */}
           <div className="sm:hidden flex items-center justify-between gap-1.5">
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400 font-medium leading-none">Price</div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="text-sm font-black text-teal-950">
-                  ₹{currentVariant.price.toLocaleString('en-IN')}
+                  ₹{currentPrice.toLocaleString('en-IN')}
                 </span>
-                {currentVariant.mrp > currentVariant.price && (
+                {currentMrp > currentPrice && (
                   <span className="text-xs text-slate-400 line-through">
-                    ₹{currentVariant.mrp.toLocaleString('en-IN')}
+                    ₹{currentMrp.toLocaleString('en-IN')}
                   </span>
                 )}
               </div>
-              {currentVariant.savings > 0 && (
+              {currentSavings > 0 && (
                 <div className="text-[10px] font-bold text-emerald-700 truncate">
-                  Save ₹{currentVariant.savings.toLocaleString('en-IN')}
+                  Save ₹{currentSavings.toLocaleString('en-IN')}
                 </div>
               )}
             </div>
@@ -240,18 +237,18 @@ export default function ProductCard({ product, stockStatus = 'IN_STOCK' }: Produ
                 <div className="text-xs text-slate-400 font-medium">Direct Selling Price</div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-base md:text-lg font-black text-teal-950">
-                    ₹{currentVariant.price.toLocaleString('en-IN')}
+                    ₹{currentPrice.toLocaleString('en-IN')}
                   </span>
-                  {currentVariant.mrp > currentVariant.price && (
+                  {currentMrp > currentPrice && (
                     <span className="text-xs text-slate-400 line-through">
-                      ₹{currentVariant.mrp.toLocaleString('en-IN')}
+                      ₹{currentMrp.toLocaleString('en-IN')}
                     </span>
                   )}
                 </div>
               </div>
-              {currentVariant.savings > 0 && (
+              {currentSavings > 0 && (
                 <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                  Save ₹{currentVariant.savings.toLocaleString('en-IN')}
+                  Save ₹{currentSavings.toLocaleString('en-IN')}
                 </span>
               )}
             </div>

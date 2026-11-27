@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getGlobalCategories, upsertGlobalCategory, deleteGlobalCategory } from '../../../services/categoryService';
+import { getGlobalCategories, upsertGlobalCategory, deleteGlobalCategory, syncCategoriesFromSupabase } from '../../../services/categoryService';
 import { verifyAdminRequest } from '../../../utils/adminAuth';
+import { isSupabaseConfigured } from '../../../utils/supabase';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
+    if (isSupabaseConfigured) {
+      await syncCategoriesFromSupabase();
+    }
     const categories = getGlobalCategories();
     return NextResponse.json({ categories, count: categories.length });
   } catch (err: any) {

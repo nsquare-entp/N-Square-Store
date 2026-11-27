@@ -5,6 +5,7 @@ import { CartItem } from '../store/useCartStore';
 import { getDataFilePath, atomicWriteJson } from '../utils/dataPath';
 import { deleteAccountRequestsByUserId } from './accountRequestService';
 import { supabase, getSupabaseAdmin, isSupabaseConfigured } from '../utils/supabase';
+import { repriceCartWithCatalog, repriceCartWithSingleProduct, ProductPriceReference } from '../utils/cartPricing';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -62,10 +63,11 @@ export async function syncUsersFromSupabase(): Promise<UserAccount[]> {
   if (!isSupabaseConfigured) return getAllUsers();
   try {
     const { data, error } = await supabase.from('users').select('*').order('created_at', { ascending: false });
-    if (error || !data || data.length === 0) {
+    if (error) {
+      console.warn('[UserService] Supabase sync note:', error.message);
       return getAllUsers();
     }
-    const mapped = data.map(mapRowToUser);
+    const mapped = (data || []).map(mapRowToUser);
     globalThis.__nsquare_users_cache__ = mapped;
     lastUsersSyncTimestamp = Date.now();
 
@@ -296,4 +298,57 @@ export function syncUserCart(userId: string, cartItems: CartItem[]): boolean {
   user.updatedAt = new Date().toISOString();
   saveAllUsers(users);
   return true;
+}
+
+/**
+ * Synchronizes all registered customer accounts' live carts with an updated product.
+ * If any customer has the updated product in their active cart in users.json or Supabase,
+ * updates the cart item's price and details to match the new catalog price.
+ */
+export function updateAllUserCartsForProduct(product: ProductPriceReference): number {
+  const users = getAllUsers();
+  let affectedUsersCount = 0;
+
+  for (const user of users) {
+    if (user.cart && user.cart.length > 0) {
+      const { updatedCart, hasChanges } = repriceCartWithSingleProduct(user.cart, product);
+      if (hasChanges) {
+        user.cart = updatedCart;
+        user.updatedAt = new Date().toISOString();
+        affectedUsersCount++;
+      }
+    }
+  }
+
+  if (affectedUsersCount > 0) {
+    saveAllUsers(users);
+  }
+
+  return affectedUsersCount;
+}
+
+/**
+ * Synchronizes all registered user carts with a full catalog list.
+ */
+export function syncAllUserCartsWithCatalog(catalog: ProductPriceReference[]): number {
+  if (!catalog || catalog.length === 0) return 0;
+  const users = getAllUsers();
+  let affectedUsersCount = 0;
+
+  for (const user of users) {
+    if (user.cart && user.cart.length > 0) {
+      const { updatedCart, hasChanges } = repriceCartWithCatalog(user.cart, catalog);
+      if (hasChanges) {
+        user.cart = updatedCart;
+        user.updatedAt = new Date().toISOString();
+        affectedUsersCount++;
+      }
+    }
+  }
+
+  if (affectedUsersCount > 0) {
+    saveAllUsers(users);
+  }
+
+  return affectedUsersCount;
 }

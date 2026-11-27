@@ -3,13 +3,19 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShoppingCart, MessageSquare, MapPin, Sparkles, Check, ArrowRight } from 'lucide-react';
+import { ShoppingCart, MessageSquare, MapPin, Sparkles, Check, ArrowRight, Loader2, X } from 'lucide-react';
 import { useCartStore } from '../../store/useCartStore';
 import { useAuthStore } from '../../store/useAuthStore';
+import { dialog } from '../../store/useDialogStore';
 import { SOCIAL_LINKS, getWhatsAppFirstOrderUrl, getWhatsAppContactUrl } from '../../config/social';
 import { recordNavigationOrigin } from '../../utils/sessionManager';
 
 export const dynamic = 'force-dynamic';
+
+function cleanNetContent(weight?: string): string {
+  if (!weight) return '';
+  return weight.replace(/\s*\([0-9a-zA-Z_-]+(?:ID|SKU)?\)\s*/gi, '').trim();
+}
 
 export default function CartPage() {
   const router = useRouter();
@@ -19,6 +25,8 @@ export default function CartPage() {
   const removeItem = useCartStore((state) => state.removeItem);
   const clearCart = useCartStore((state) => state.clearCart);
   const cartTotal = useCartStore((state) => state.getTotalPrice());
+  const lastPriceChanges = useCartStore((state) => state.lastPriceChanges);
+  const clearPriceChanges = useCartStore((state) => state.clearPriceChanges);
 
   const { user, isAuthenticated } = useAuthStore();
 
@@ -30,6 +38,8 @@ export default function CartPage() {
 
   useEffect(() => {
     setMounted(true);
+    // Refresh cart prices on mount so guest/user sees live catalog pricing
+    useCartStore.getState().refreshCartPrices();
   }, []);
 
   // Guest WhatsApp checkout modal state (for first-time users)
@@ -71,7 +81,10 @@ export default function CartPage() {
     }
 
     if (!shippingAddress.trim()) {
-      alert('Please enter your shipping delivery address.');
+      await dialog.alert('Please enter your shipping delivery address to proceed with order placement.', {
+        title: 'Delivery Address Required',
+        type: 'warning',
+      });
       return;
     }
 
@@ -115,10 +128,10 @@ export default function CartPage() {
           router.push('/profile?tab=orders&newOrder=true');
         }, 1200);
       } else {
-        alert(data.error || 'Failed to submit order request. Please try again.');
+        await dialog.error(data.error || 'Failed to submit order request. Please try again.', 'Order Request Error');
       }
     } catch (err: any) {
-      alert('Network error while requesting order: ' + err.message);
+      await dialog.error('Network error while requesting order: ' + err.message, 'Network Error');
     } finally {
       setIsSubmittingOrder(false);
     }
@@ -132,10 +145,13 @@ export default function CartPage() {
     setIsGuestModalOpen(true);
   };
 
-  const handleConfirmFirstOrderWhatsApp = (e: React.FormEvent) => {
+  const handleConfirmFirstOrderWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (guestMobile.replace(/\D/g, '').length < 10) {
-      alert('Please enter a valid 10-digit WhatsApp mobile number.');
+      await dialog.alert('Please enter a valid 10-digit WhatsApp mobile number for delivery coordination.', {
+        title: 'Valid Mobile Required',
+        type: 'warning',
+      });
       return;
     }
 
@@ -218,8 +234,8 @@ export default function CartPage() {
   if (orderSuccess) {
     return (
       <div className="w-full max-w-2xl mx-auto my-12 bg-white rounded-3xl p-10 sm:p-14 text-center border border-emerald-200 shadow-xl space-y-4 animate-fade-in">
-        <div className="w-20 h-20 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-4xl mx-auto shadow-inner">
-          ✓
+        <div className="w-20 h-20 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto shadow-inner">
+          <Check className="w-10 h-10" />
         </div>
         <h2 className="text-2xl font-black text-slate-900">
           Order Request Received!
@@ -250,6 +266,33 @@ export default function CartPage() {
         </div>
       </div>
 
+      {/* Dynamic Catalog Price Synchronization Banner */}
+      {lastPriceChanges.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 to-emerald-50 border border-amber-200/90 text-amber-950 rounded-2xl p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs animate-fadeIn">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <p className="font-extrabold text-slate-900">
+                Live Store Pricing Synchronized:
+              </p>
+              <p className="text-slate-600 text-[11px] mt-0.5">
+                {lastPriceChanges.map((c, i) => (
+                  <span key={i} className="inline-block mr-2">
+                    • <strong>{c.name}</strong> adjusted from ₹{c.oldPrice.toLocaleString('en-IN')} to <strong className="text-teal-900">₹{c.newPrice.toLocaleString('en-IN')}</strong>
+                  </span>
+                ))}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={clearPriceChanges}
+            className="text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-white/80 hover:bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs w-fit shrink-0 cursor-pointer"
+          >
+            Acknowledge &amp; Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Left Column: Cart Items & Shipping Details (7 cols) */}
         <div className="lg:col-span-7 space-y-4">
@@ -269,82 +312,164 @@ export default function CartPage() {
             {/* Items List */}
             <div className="divide-y divide-slate-100">
               {cartItems.map((item) => {
-                const itemTotal = item.price * item.qty;
-                const itemMrp = item.mrp && item.mrp > item.price ? item.mrp : Math.round(item.price * 1.15);
+                const itemTotal = Math.round(item.price * item.qty);
+                const itemPrice = Math.round(item.price);
+                const itemMrp = item.mrp && item.mrp > item.price ? Math.round(item.mrp) : Math.round(itemPrice * 1.15);
                 const itemMrpTotal = itemMrp * item.qty;
 
                 return (
-                  <div key={item.id} className="py-3.5 sm:py-4 flex items-center gap-3 sm:gap-4">
-                    {/* Thumbnail */}
-                    <Link
-                      href={`/product/${item.id}`}
-                      onClick={() => recordNavigationOrigin('/cart', 'Cart')}
-                      className="w-16 h-16 sm:w-20 sm:h-20 bg-slate-50 rounded-xl sm:rounded-2xl border border-slate-200 p-1 flex items-center justify-center shrink-0 hover:border-teal-400 transition-colors"
-                    >
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="max-h-full max-w-full object-contain"
-                        onError={(e: any) => {
-                          e.target.src = 'https://placehold.co/100x100/F0FDFA/0F766E?text=Amway';
-                        }}
-                      />
-                    </Link>
-
-                    {/* Details */}
-                    <div className="flex-1 min-w-0">
-                      <Link
-                        href={`/product/${item.id}`}
-                        onClick={() => recordNavigationOrigin('/cart', 'Cart')}
-                        className="font-extrabold text-xs sm:text-sm text-slate-900 truncate hover:text-teal-700 block transition-colors"
-                      >
-                        {item.name}
-                      </Link>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
-                        {item.variant && <span className="font-semibold text-teal-800">{item.variant}</span>}
-                        {item.sku && <span>SKU: {item.sku}</span>}
-                      </div>
-
-                      <div className="flex items-baseline gap-2 mt-1">
-                        <span className="font-black text-xs sm:text-sm text-teal-900">
-                          ₹{item.price.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Quantity & Subtotal */}
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 p-0.5">
-                        <button
-                          onClick={() => handleDecrease(item)}
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-white text-slate-700 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                  <div key={item.id} className="py-3.5 sm:py-4">
+                    {/* Mobile Cart Item Layout (< sm screens: 2-Tier Balanced View) */}
+                    <div className="sm:hidden flex flex-col gap-2.5">
+                      <div className="flex items-start gap-3">
+                        {/* Thumbnail */}
+                        <Link
+                          href={`/product/${item.id}`}
+                          onClick={() => recordNavigationOrigin('/cart', 'Cart')}
+                          className="w-16 h-16 bg-slate-50 rounded-xl border border-slate-200 p-1 flex items-center justify-center shrink-0 hover:border-teal-400 transition-colors"
                         >
-                          -
-                        </button>
-                        <span className="w-7 text-center font-bold text-xs text-slate-900">
-                          {item.qty}
-                        </span>
-                        <button
-                          onClick={() => handleIncrease(item)}
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-white text-slate-700 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-                        >
-                          +
-                        </button>
-                      </div>
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="max-h-full max-w-full object-contain"
+                            onError={(e: any) => {
+                              e.target.src = 'https://placehold.co/100x100/F0FDFA/0F766E?text=Amway';
+                            }}
+                          />
+                        </Link>
 
-                      <div className="text-right min-w-[70px] sm:min-w-[80px]">
-                        <div className="font-black text-xs sm:text-sm text-slate-900">
-                          ₹{itemTotal.toLocaleString('en-IN')}
+                        {/* Title, Variant & Delete */}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1">
+                            <Link
+                              href={`/product/${item.id}`}
+                              onClick={() => recordNavigationOrigin('/cart', 'Cart')}
+                              className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug hover:text-teal-700 transition-colors"
+                            >
+                              {item.name}
+                            </Link>
+                            <button
+                              onClick={() => removeItem(item.id)}
+                              className="text-slate-400 hover:text-rose-600 transition-colors p-1 cursor-pointer shrink-0"
+                              title="Remove item"
+                              aria-label="Remove item"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                            {item.variant && <span className="font-semibold text-teal-800">{cleanNetContent(item.variant) || item.variant}</span>}
+                            {item.sku && <span>SKU: {item.sku}</span>}
+                          </div>
+                          <div className="text-xs font-black text-teal-900 mt-1">
+                            ₹{itemPrice.toLocaleString('en-IN')}
+                          </div>
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => removeItem(item.id)}
-                        className="text-slate-400 hover:text-rose-600 transition-colors p-1 cursor-pointer text-xs"
-                        title="Remove"
+                      {/* Bottom Stepper & Subtotal Row */}
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-50">
+                        <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 p-0.5">
+                          <button
+                            onClick={() => handleDecrease(item)}
+                            className="w-6 h-6 rounded-lg bg-white text-slate-700 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                          >
+                            -
+                          </button>
+                          <span className="w-7 text-center font-bold text-xs text-slate-900">
+                            {item.qty}
+                          </span>
+                          <button
+                            onClick={() => handleIncrease(item)}
+                            className="w-6 h-6 rounded-lg bg-white text-slate-700 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="text-[10px] text-slate-400 mr-1.5 font-medium">Subtotal:</span>
+                          <span className="font-black text-xs text-slate-900">
+                            ₹{itemTotal.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Desktop Cart Item Layout (>= sm screens: Single Clean Flex Row) */}
+                    <div className="hidden sm:flex items-center gap-3 sm:gap-4">
+                      {/* Thumbnail */}
+                      <Link
+                        href={`/product/${item.id}`}
+                        onClick={() => recordNavigationOrigin('/cart', 'Cart')}
+                        className="w-16 h-16 sm:w-20 sm:h-20 bg-slate-50 rounded-xl sm:rounded-2xl border border-slate-200 p-1 flex items-center justify-center shrink-0 hover:border-teal-400 transition-colors"
                       >
-                        ✕
-                      </button>
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="max-h-full max-w-full object-contain"
+                          onError={(e: any) => {
+                            e.target.src = 'https://placehold.co/100x100/F0FDFA/0F766E?text=Amway';
+                          }}
+                        />
+                      </Link>
+
+                      {/* Details */}
+                      <div className="flex-1 min-w-0">
+                        <Link
+                          href={`/product/${item.id}`}
+                          onClick={() => recordNavigationOrigin('/cart', 'Cart')}
+                          className="font-extrabold text-xs sm:text-sm text-slate-900 truncate hover:text-teal-700 block transition-colors"
+                        >
+                          {item.name}
+                        </Link>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                          {item.variant && <span className="font-semibold text-teal-800">{cleanNetContent(item.variant) || item.variant}</span>}
+                          {item.sku && <span>SKU: {item.sku}</span>}
+                        </div>
+
+                        <div className="flex items-baseline gap-2 mt-1">
+                          <span className="font-black text-xs sm:text-sm text-teal-900">
+                            ₹{itemPrice.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Quantity & Subtotal */}
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 p-0.5">
+                          <button
+                            onClick={() => handleDecrease(item)}
+                            className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-white text-slate-700 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                          >
+                            -
+                          </button>
+                          <span className="w-7 text-center font-bold text-xs text-slate-900">
+                            {item.qty}
+                          </span>
+                          <button
+                            onClick={() => handleIncrease(item)}
+                            className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-white text-slate-700 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <div className="text-right min-w-[70px] sm:min-w-[80px]">
+                          <div className="font-black text-xs sm:text-sm text-slate-900">
+                            ₹{itemTotal.toLocaleString('en-IN')}
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => removeItem(item.id)}
+                          className="text-slate-400 hover:text-rose-600 transition-colors p-1 cursor-pointer"
+                          title="Remove"
+                          aria-label="Remove"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -481,10 +606,19 @@ export default function CartPage() {
                 <button
                   onClick={handleSubmitDirectOrder}
                   disabled={isSubmittingOrder}
-                  className="w-full py-3.5 sm:py-4 px-4 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-black text-xs sm:text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full py-3.5 sm:py-4 px-4 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-black text-xs sm:text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
                 >
-                  <span>✓</span>
-                  <span>{isSubmittingOrder ? 'Submitting Order Request...' : 'Submit Order Request'}</span>
+                  {isSubmittingOrder ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                      <span>Submitting Order Request...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Submit Order Request</span>
+                    </>
+                  )}
                 </button>
                 <p className="text-[11px] text-slate-500 text-center leading-relaxed">
                   Admin will review your request, apply your direct member discount, and generate your official bill in your account dashboard.
@@ -539,9 +673,11 @@ export default function CartPage() {
               </div>
               <button
                 onClick={() => setIsGuestModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 transition-colors p-1 text-sm cursor-pointer"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 transition-colors cursor-pointer"
+                title="Close modal"
+                aria-label="Close modal"
               >
-                ✕
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 

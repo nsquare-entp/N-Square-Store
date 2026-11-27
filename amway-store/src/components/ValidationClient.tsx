@@ -14,6 +14,10 @@ import {
   Activity,
   FileCheck,
   Target,
+  Check,
+  ArrowLeft,
+  Dna,
+  AlertTriangle,
 } from 'lucide-react';
 import { useCartStore } from '../store/useCartStore';
 import AdminPinLock from './admin/AdminPinLock';
@@ -176,7 +180,7 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
       {/* Toast Alert */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 bg-teal-900 text-white px-5 py-3 rounded-2xl shadow-xl border border-teal-600 text-xs font-bold flex items-center gap-2 animate-bounce">
-          <span>✓</span>
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -188,7 +192,7 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
             href="/admin"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 hover:text-teal-950 bg-white px-3.5 py-1.5 rounded-full border border-teal-200 shadow-2xs cursor-pointer"
           >
-            <span>←</span>
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Back to Admin Operations Hub</span>
           </Link>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-teal-500/15 border border-teal-400/30 text-teal-900">
@@ -300,11 +304,12 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
                   </div>
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded-md">
+                      <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded-md">
                         SKU: {p.sku || p.id}
                       </span>
-                      <span className="text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
-                        ✓ Optimal Fit
+                      <span className="text-[10px] sm:text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                        <Check className="w-3 h-3 text-emerald-700 shrink-0" />
+                        <span>Optimal Fit</span>
                       </span>
                     </div>
                     <Link
@@ -337,7 +342,7 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-1.5">
                     <div className="text-xs font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                      <span>🧬</span>
+                      <Dna className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                       <span>Biochemical Matrix ("What it is")</span>
                     </div>
                     <p className="text-xs text-slate-800 leading-relaxed">
@@ -347,7 +352,7 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
 
                   <div className="p-4 rounded-2xl bg-teal-50/70 border border-teal-200/80 space-y-1.5">
                     <div className="text-xs font-black uppercase tracking-wider text-teal-900 flex items-center gap-1.5">
-                      <span>🎯</span>
+                      <Target className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                       <span>Physiological Role ("Why it is needed")</span>
                     </div>
                     <p className="text-xs text-slate-800 leading-relaxed">
@@ -417,8 +422,8 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                   {p.who_may_use && p.who_may_use.length > 0 && (
                     <div className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-200 text-xs text-slate-700 space-y-1">
-                      <div className="font-bold text-emerald-950 flex items-center gap-1">
-                        <span>✓</span>
+                      <div className="font-bold text-emerald-950 flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span>Recommended Candidates:</span>
                       </div>
                       <ul className="list-disc pl-4 space-y-0.5">
@@ -431,8 +436,8 @@ export default function ValidationClient({ categories }: ValidationClientProps) 
 
                   {p.who_should_not_use && p.who_should_not_use.length > 0 && (
                     <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200 text-xs text-slate-700 space-y-1">
-                      <div className="font-bold text-amber-950 flex items-center gap-1">
-                        <span>⚠️</span>
+                      <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         <span>Contraindications:</span>
                       </div>
                       <ul className="list-disc pl-4 space-y-0.5">

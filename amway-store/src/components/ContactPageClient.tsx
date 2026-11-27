@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { MessageSquare, Phone, Mail, MapPin, Clock, Send, ChevronRight, ChevronDown } from 'lucide-react';
+import { MessageSquare, Phone, Mail, MapPin, Clock, Send, ChevronRight, ChevronDown, Loader2, CheckCircle2 } from 'lucide-react';
 import { ContactSettings } from '../services/contactService';
 import { getWhatsAppContactUrl } from '../config/social';
 import { safeLocalStorage } from '../utils/safeStorage';
+import { dialog } from '../store/useDialogStore';
 
 interface ContactPageClientProps {
   initialContact: ContactSettings;
@@ -18,6 +19,7 @@ export default function ContactPageClient({ initialContact }: ContactPageClientP
   const [topic, setTopic] = useState('Nutrition & Wellness Consultation');
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmittingInquiry, setIsSubmittingInquiry] = useState(false);
 
   useEffect(() => {
     // 1. Check local storage cache on mount for instant client hydration
@@ -66,10 +68,13 @@ export default function ContactPageClient({ initialContact }: ContactPageClientP
     };
   }, []);
 
-  const handleSubmitInquiry = (e: React.FormEvent) => {
+  const handleSubmitInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mobile.trim()) {
-      alert('Please enter your contact mobile number.');
+      await dialog.alert('Please enter your contact mobile number so our wellness consultant can reach out to you.', {
+        title: 'Mobile Number Required',
+        type: 'warning',
+      });
       return;
     }
 
@@ -83,22 +88,28 @@ export default function ContactPageClient({ initialContact }: ContactPageClientP
     ].join('\n');
 
     const waUrl = getWhatsAppContactUrl(formattedMessage, contact.whatsappNumber);
-    setSubmitted(true);
+    setIsSubmittingInquiry(true);
 
-    // Record inquiry as lead in Admin studio
-    fetch('/api/leads', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name,
-        mobile,
-        topic,
-        message,
-        cartItems: [],
-      }),
-    }).catch((e) => console.log('Inquiry record notice:', e));
-
-    window.open(waUrl, '_blank');
+    try {
+      // Record inquiry as lead in Admin studio
+      await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          mobile,
+          topic,
+          message,
+          cartItems: [],
+        }),
+      });
+    } catch (e) {
+      console.log('Inquiry record notice:', e);
+    } finally {
+      setIsSubmittingInquiry(false);
+      setSubmitted(true);
+      window.open(waUrl, '_blank');
+    }
   };
 
   return (
@@ -168,7 +179,7 @@ export default function ContactPageClient({ initialContact }: ContactPageClientP
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-800 block">
                 Video Regimens &amp; Science
               </span>
-              <h2 className="text-base font-black text-slate-900 mt-0.5">YouTube Official</h2>
+              <h2 className="text-base font-black text-slate-900 mt-0.5">YouTube Channel</h2>
               <p className="text-xs text-slate-500 mt-0.5">{contact.youtubeHandle || '@N_Square_Official'}</p>
             </div>
           </div>
@@ -336,9 +347,11 @@ export default function ContactPageClient({ initialContact }: ContactPageClientP
 
         {submitted ? (
           <div className="p-6 bg-emerald-50 rounded-2xl border border-emerald-300 text-center space-y-2">
-            <span className="text-2xl">✅</span>
-            <h3 className="font-bold text-emerald-950 text-sm">Consultation Request Transmitted</h3>
-            <p className="text-xs text-emerald-800">
+            <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mx-auto text-emerald-600 mb-1">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <h3 className="font-bold text-emerald-950 text-sm sm:text-base">Consultation Request Transmitted</h3>
+            <p className="text-xs sm:text-sm text-emerald-800">
               Our WhatsApp consultant is ready to answer your questions. If WhatsApp did not open automatically, click below:
             </p>
             <a
@@ -410,10 +423,20 @@ export default function ContactPageClient({ initialContact }: ContactPageClientP
             <div className="pt-2 flex justify-end">
               <button
                 type="submit"
-                className="w-full sm:w-auto px-6 py-3 bg-teal-800 hover:bg-teal-900 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isSubmittingInquiry}
+                className="w-full sm:w-auto px-6 py-3 bg-teal-800 hover:bg-teal-900 disabled:opacity-75 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span>Send WhatsApp Consultation Request</span>
-                <Send className="w-3.5 h-3.5" />
+                {isSubmittingInquiry ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Sending Inquiry...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Send WhatsApp Consultation Request</span>
+                    <Send className="w-3.5 h-3.5" />
+                  </>
+                )}
               </button>
             </div>
           </form>

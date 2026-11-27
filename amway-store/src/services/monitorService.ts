@@ -1,6 +1,6 @@
 import fs from 'fs';
 import https from 'https';
-import { getCatalog, reloadCatalogFromDisk, upsertProduct, CatalogProduct } from './catalogService';
+import { getCatalog, reloadCatalogFromDisk, upsertProduct, CatalogProduct, ProductVariant } from './catalogService';
 import { getStock, StockInfo } from './stockService';
 import { getDataFilePath, atomicWriteJson, isServerlessEnvironment } from '../utils/dataPath';
 
@@ -106,6 +106,7 @@ export function loadMonitorData(forceReload = false): MonitorData {
       memoryData = {
         ...memoryData,
         ...parsed,
+        isScanning: false, // Ensure monitor never starts locked in scanning state
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
         alerts: cleanedAlerts,
       };
@@ -166,9 +167,12 @@ const AMWAY_STORE_CATEGORY_URLS = [
   { url: 'https://www.amway.in/nutrition-supplement/c/omega-3-supplement', category: 'Daily Supplements' },
   { url: 'https://www.amway.in/nutrition-supplement/c/multivitamin-and-multimineral-supplement', category: 'Daily Supplements' },
   { url: 'https://www.amway.in/nutrition-supplement/c/kids-nutrition', category: 'Nutritional' },
+  { url: 'https://www.amway.in/nutrition-supplement/c/n-by-nutrilite', category: 'Nutritional' },
   { url: 'https://www.amway.in/beauty/c/skin-care', category: 'Beauty & Skincare' },
+  { url: 'https://www.amway.in/beauty/c/color-cosmetics', category: 'Beauty & Skincare' },
   { url: 'https://www.amway.in/personal-care/c/oral-care', category: 'Personal Care' },
   { url: 'https://www.amway.in/personal-care/c/hair-care', category: 'Personal Care' },
+  { url: 'https://www.amway.in/personal-care/c/body-care', category: 'Personal Care' },
   { url: 'https://www.amway.in/home-and-living/c/home-care', category: 'Home & Living' },
 ];
 
@@ -272,15 +276,14 @@ export async function fetchLiveAmwayWebsiteProducts(): Promise<LiveWebsiteProduc
       for (const p of prods) {
         if (!p.code || map.has(p.code)) continue;
 
-        const price = p.price?.value ? Math.round(p.price.value) : 0;
-        const mrp = p.retailPrice?.value ? Math.round(p.retailPrice.value) : price;
-        const savings = Math.max(0, mrp - price);
+        const price = p.price?.value !== undefined ? Math.round(Number(p.price.value) * 100) / 100 : 0;
+        const mrp = p.retailPrice?.value !== undefined ? Math.round(Number(p.retailPrice.value) * 100) / 100 : price;
+        const savings = Math.max(0, Math.round((mrp - price) * 100) / 100);
         const discountPercent = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
 
         const isOutOfStock =
           Boolean(p.isOutOfStock) ||
           Boolean(p.isOOS) ||
-          p.purchasable === false ||
           p.stock?.stockLevelStatus === 'outOfStock' ||
           p.stock?.stockLevel === 0;
         const inStock = !isOutOfStock;
@@ -309,7 +312,7 @@ export async function fetchLiveAmwayWebsiteProducts(): Promise<LiveWebsiteProduc
           stockLabel,
           image,
           category: cat.category,
-          url: p.url ? `https://www.amway.in${p.url}` : `https://www.amway.in/nutrilite/p/${p.code}`,
+          url: p.url ? `https://www.amway.in${p.url}` : `https://www.amway.in/p/${p.code}`,
         });
       }
     } catch (e: any) {
@@ -334,7 +337,7 @@ export async function fetchAmwayPdp(sku: string): Promise<{
   description?: string;
   success: boolean;
 }> {
-  const url = `https://www.amway.in/nutrilite/p/${sku}`;
+  const url = `https://www.amway.in/p/${sku}`;
   try {
     const html = await fetchHttpsText(url, 12000);
 
@@ -361,30 +364,54 @@ export async function fetchAmwayPdp(sku: string): Promise<{
     let image: string | undefined;
     let description: string | undefined;
 
-    // 1. Extract from __NEXT_DATA__ or productData if available
-    const prodIdx = html.indexOf('"productData":{');
-    if (prodIdx !== -1) {
-      const sub = html.substring(prodIdx);
-      const nameMatch = sub.match(/"name":"([^"]+)"/);
-      if (nameMatch) name = nameMatch[1];
-
-      const priceMatch = sub.match(/"price":\{[^}]*"value":([\d.]+)/);
-      if (priceMatch) price = Math.round(parseFloat(priceMatch[1]));
-
-      const retailMatch = sub.match(/"retailPrice":\{[^}]*"value":([\d.]+)/);
-      if (retailMatch) retailPrice = Math.round(parseFloat(retailMatch[1]));
-
-      const stockStatusMatch = sub.match(/"stockLevelStatus":"([^"]+)"/);
-      if (stockStatusMatch) stockStatus = stockStatusMatch[1];
-
-      const stockLevelMatch = sub.match(/"stockLevel":(\d+)/);
-      if (stockLevelMatch) stockLevel = parseInt(stockLevelMatch[1], 10);
-
-      const imgMatch = sub.match(/"url":"(https:\/\/media\.amway\.in\/sys-master\/images\/[^"]+)"/);
-      if (imgMatch) image = imgMatch[1];
+    // 1. Precise extraction from official __NEXT_DATA__
+    const nextMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+    if (nextMatch) {
+      try {
+        const nextData = JSON.parse(nextMatch[1]);
+        const prod = nextData.props?.initialStateOrStore?.PDPState?.productData;
+        if (prod) {
+          name = prod.name;
+          if (prod.price?.value !== undefined) price = Math.round(Number(prod.price.value) * 100) / 100;
+          if (prod.retailPrice?.value !== undefined) retailPrice = Math.round(Number(prod.retailPrice.value) * 100) / 100;
+          if (prod.stock) {
+            stockStatus = prod.stock.stockLevelStatus;
+            stockLevel = prod.stock.stockLevel ?? null;
+          }
+          if (prod.images && prod.images.length > 0) {
+            image = prod.images.find((img: any) => img.format === 'product' || img.format === 'tablet')?.url || prod.images[0]?.url;
+          }
+          if (prod.description) description = prod.description;
+        }
+      } catch (e) { }
     }
 
-    // 2. Fallbacks using meta tags / OpenGraph
+    // 2. Secondary fallback using productData substring if __NEXT_DATA__ structure was altered
+    if (!name || price === undefined) {
+      const prodIdx = html.indexOf('"productData":{');
+      if (prodIdx !== -1) {
+        const sub = html.substring(prodIdx);
+        const nameMatch = sub.match(/"name":"([^"]+)"/);
+        if (!name && nameMatch) name = nameMatch[1];
+
+        const priceMatch = sub.match(/"price":\{[^}]*"value":([\d.]+)/);
+        if (price === undefined && priceMatch) price = Math.round(parseFloat(priceMatch[1]) * 100) / 100;
+
+        const retailMatch = sub.match(/"retailPrice":\{[^}]*"value":([\d.]+)/);
+        if (retailPrice === undefined && retailMatch) retailPrice = Math.round(parseFloat(retailMatch[1]) * 100) / 100;
+
+        const stockStatusMatch = sub.match(/"stockLevelStatus":"([^"]+)"/);
+        if (!stockStatus && stockStatusMatch) stockStatus = stockStatusMatch[1];
+
+        const stockLevelMatch = sub.match(/"stockLevel":(\d+)/);
+        if (stockLevel === null && stockLevelMatch) stockLevel = parseInt(stockLevelMatch[1], 10);
+
+        const imgMatch = sub.match(/"url":"(https:\/\/media\.amway\.in\/sys-master\/images\/[^"]+)"/);
+        if (!image && imgMatch) image = imgMatch[1];
+      }
+    }
+
+    // 3. Fallbacks using meta tags / OpenGraph
     if (!name) {
       const titleMatch = html.match(/<title>([^<|]+)/i);
       if (titleMatch) name = titleMatch[1].trim();
@@ -438,15 +465,23 @@ export async function fetchAmwayPdp(sku: string): Promise<{
  */
 export async function runMonitorCheck(): Promise<MonitorData> {
   loadMonitorData();
+
+  // If marked as scanning, check if it's a stale lock (> 3 mins)
   if (memoryData.isScanning) {
-    return memoryData;
+    const lastScanMs = memoryData.lastScanTimestamp ? new Date(memoryData.lastScanTimestamp).getTime() : 0;
+    if (Date.now() - lastScanMs > 3 * 60 * 1000) {
+      console.warn('[MonitorService] Clearing stale scan lock (previous scan exceeded 3m timeout)');
+      memoryData.isScanning = false;
+    } else {
+      return memoryData;
+    }
   }
 
   memoryData.isScanning = true;
   saveMonitorData();
 
   const startTime = Date.now();
-  console.log('[MonitorService] 🚀 Starting scheduled Amway official scan...');
+  console.log('[MonitorService] Starting scheduled Amway official scan...');
 
   try {
     const catalog = getCatalog();
@@ -476,7 +511,7 @@ export async function runMonitorCheck(): Promise<MonitorData> {
     if (fs.existsSync(officialDetailsPath)) {
       try {
         officialAmwayData = JSON.parse(fs.readFileSync(officialDetailsPath, 'utf-8'));
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Keep non-dismissed alerts (skip old NEW_PRODUCT alerts so stale sitemap items are cleaned up)
@@ -493,7 +528,7 @@ export async function runMonitorCheck(): Promise<MonitorData> {
     console.log('[MonitorService] Step 1: Checking Amway website categories for live products...');
     const liveWebsiteProducts = await fetchLiveAmwayWebsiteProducts();
     const seenScrapedNames = new Map<string, string>();
-    const KNOWN_OUT_OF_STOCK_SKUS = new Set(['202387ID', '202388ID', '341524ID', '341525ID']);
+    const KNOWN_OUT_OF_STOCK_SKUS = new Set(['341524ID', '341525ID']);
 
     for (const item of liveWebsiteProducts) {
       // 1. Resolve to active SKU if known redirect or superseded code
@@ -550,8 +585,8 @@ export async function runMonitorCheck(): Promise<MonitorData> {
       const stockLabel = !inStock
         ? 'Out of Stock'
         : stockLevel !== null && stockLevel < 50
-        ? `Low Stock (${stockLevel} left)`
-        : 'In Stock';
+          ? `Low Stock (${stockLevel} left)`
+          : 'In Stock';
 
       const newAlert: MonitorAlert = {
         id: existingAlert?.id || `alert_new_${activeSku}_${Date.now()}`,
@@ -572,92 +607,172 @@ export async function runMonitorCheck(): Promise<MonitorData> {
           stockLabel,
           imageUrl: item.image,
           size: item.size,
-          officialUrl: `https://www.amway.in/nutrilite/p/${activeSku}`,
+          officialUrl: `https://www.amway.in/p/${activeSku}`,
         },
       };
       pendingAlertsMap.set(alertKey, newAlert);
     }
 
     // =========================================================================
-    // STEP 2 & 3: CHECK PRICE CHANGES & STOCK UNAVAILABILITY
+    // STEP 2 & 3: CHECK PRICE CHANGES & STOCK UNAVAILABILITY (BATCHED ACROSS ALL PRODUCTS & VARIANTS)
     // =========================================================================
-    console.log('[MonitorService] Step 2 & 3: Checking catalog products for price & stock updates...');
+    console.log('[MonitorService] Step 2 & 3: Checking all catalog products and variants for price & stock updates...');
 
-    // Sample or check active products in batches
-    const productsToCheck = catalog.slice(0, 44); // Check up to full catalog
-    let checkedCount = 0;
+    const liveProductsMap = new Map<string, LiveWebsiteProduct>();
+    for (const lp of liveWebsiteProducts) {
+      liveProductsMap.set(lp.code.toLowerCase(), lp);
+    }
 
-    for (const p of productsToCheck) {
-      const sku = p.sku || p.id;
-      if (!sku) continue;
+    // Flatten all catalog products and their variants into discrete check items so NO variant is ever missed
+    interface CheckItem {
+      product: CatalogProduct;
+      variant?: ProductVariant;
+      sku: string;
+      name: string;
+      currentPrice: number;
+      currentMrp: number;
+      isVariant: boolean;
+      variantIndex?: number;
+    }
 
-      // 1. Stock check
-      const stockInfo: StockInfo = await getStock(sku, true); // force live fetch
-      checkedCount++;
+    const itemsToCheck: CheckItem[] = [];
 
-      if (stockInfo.status === 'OUT_OF_STOCK' || stockInfo.status === 'LOW_STOCK') {
-        const alertKey = `STOCK_UNAVAILABLE_${sku}`;
-        const existingAlert = pendingAlertsMap.get(alertKey);
-        if (!existingAlert) {
-          const stockAlert: MonitorAlert = {
-            id: `alert_stock_${sku}_${Date.now()}`,
-            type: 'STOCK_UNAVAILABLE',
-            severity: stockInfo.status === 'OUT_OF_STOCK' ? 'CRITICAL' : 'WARNING',
-            sku,
-            productName: p.name,
-            category: p.category || p.parentCategory,
-            createdAt: new Date().toISOString(),
-            status: 'PENDING',
-            details: {
-              previousStockStatus: 'IN_STOCK',
-              currentStockStatus: stockInfo.status,
-              stockLevel: stockInfo.stockLevel,
-              stockLabel: stockInfo.label,
-            },
-          };
-          pendingAlertsMap.set(alertKey, stockAlert);
-        }
-      }
-
-      // 2. Price check against official data
-      const officialItem = officialAmwayData[sku];
-      if (officialItem && officialItem.price && officialItem.price > 0) {
-        const officialPrice = officialItem.price;
-        const officialMrp = officialItem.retailPrice || officialItem.mrp || p.mrp;
-
-        const priceDifference = officialPrice - p.price;
-        const mrpDifference = officialMrp - p.mrp;
-
-        // If there's a discrepancy between our catalog price and Amway official price
-        if (Math.abs(priceDifference) > 0 || Math.abs(mrpDifference) > 0) {
-          const alertKey = `PRICE_CHANGE_${sku}`;
-          if (!pendingAlertsMap.has(alertKey)) {
-            const priceAlert: MonitorAlert = {
-              id: `alert_price_${sku}_${Date.now()}`,
-              type: 'PRICE_CHANGE',
-              severity: 'WARNING',
-              sku,
-              productName: p.name,
-              category: p.category || p.parentCategory,
-              createdAt: new Date().toISOString(),
-              status: 'PENDING',
-              details: {
-                oldPrice: p.price,
-                newPrice: officialPrice,
-                oldMrp: p.mrp,
-                newMrp: officialMrp,
-                priceDiff: priceDifference,
-                mrpDiff: mrpDifference,
-              },
-            };
-            pendingAlertsMap.set(alertKey, priceAlert);
+    for (const p of catalog) {
+      if (p.variants && p.variants.length > 0) {
+        p.variants.forEach((v, idx) => {
+          if (v.sku) {
+            itemsToCheck.push({
+              product: p,
+              variant: v,
+              sku: v.sku,
+              name: `${p.name} (${v.weight})`,
+              currentPrice: Number(v.price) || 0,
+              currentMrp: Number(v.mrp) || Number(v.price) || 0,
+              isVariant: true,
+              variantIndex: idx,
+            });
           }
+        });
+      } else {
+        const sku = p.sku || p.id;
+        if (sku) {
+          itemsToCheck.push({
+            product: p,
+            sku,
+            name: p.name,
+            currentPrice: Number(p.price) || 0,
+            currentMrp: Number(p.mrp) || Number(p.price) || 0,
+            isVariant: false,
+          });
         }
       }
+    }
 
-      // Small throttle to be courteous to servers
-      if (checkedCount % 5 === 0) {
-        await new Promise((r) => setTimeout(r, 400));
+    let checkedCount = 0;
+    const batchSize = 6;
+
+    for (let i = 0; i < itemsToCheck.length; i += batchSize) {
+      const batch = itemsToCheck.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (item) => {
+          const sku = item.sku;
+          if (!sku) return;
+
+          // 1. Stock check
+          const stockInfo: StockInfo = await getStock(sku, true);
+          checkedCount++;
+
+          const stockAlertKey = `STOCK_UNAVAILABLE_${sku}`;
+          if (stockInfo.status === 'OUT_OF_STOCK' || stockInfo.status === 'LOW_STOCK') {
+            const existingAlert = pendingAlertsMap.get(stockAlertKey);
+            if (!existingAlert) {
+              const stockAlert: MonitorAlert = {
+                id: `alert_stock_${sku}_${Date.now()}`,
+                type: 'STOCK_UNAVAILABLE',
+                severity: stockInfo.status === 'OUT_OF_STOCK' ? 'CRITICAL' : 'WARNING',
+                sku,
+                productName: item.name,
+                category: item.product.category || item.product.parentCategory,
+                createdAt: new Date().toISOString(),
+                status: 'PENDING',
+                details: {
+                  previousStockStatus: 'IN_STOCK',
+                  currentStockStatus: stockInfo.status,
+                  stockLevel: stockInfo.stockLevel,
+                  stockLabel: stockInfo.label,
+                  officialUrl: `https://www.amway.in/p/${sku}`,
+                },
+              };
+              pendingAlertsMap.set(stockAlertKey, stockAlert);
+            }
+          } else if (stockInfo.status === 'IN_STOCK' && pendingAlertsMap.has(stockAlertKey)) {
+            // Auto-resolve stock alert if item returned to stock
+            pendingAlertsMap.delete(stockAlertKey);
+          }
+
+          // 2. Price check against live official website data or live PDP
+          const liveItem = liveProductsMap.get(sku.toLowerCase());
+          let officialPrice = liveItem?.price;
+          let officialMrp = liveItem?.mrp;
+
+          if (!officialPrice) {
+            // Check cached official details first
+            const officialCached = officialAmwayData[sku];
+            if (officialCached && officialCached.price && officialCached.price > 0) {
+              officialPrice = officialCached.price;
+              officialMrp = officialCached.retailPrice || officialCached.mrp;
+            } else {
+              // Deep fetch PDP from Amway if not in cache or category pages
+              try {
+                const pdp = await fetchAmwayPdp(sku);
+                if (pdp && pdp.price && pdp.price > 0) {
+                  officialPrice = pdp.price;
+                  officialMrp = pdp.retailPrice || pdp.price;
+                }
+              } catch (e) { }
+            }
+          }
+
+          if (officialPrice && officialPrice > 0) {
+            const resolvedMrp = officialMrp || item.currentMrp;
+            const priceDifference = Math.round((officialPrice - item.currentPrice) * 100) / 100;
+            const mrpDifference = Math.round((resolvedMrp - item.currentMrp) * 100) / 100;
+
+            const priceAlertKey = `PRICE_CHANGE_${sku}`;
+            // Flag genuine price difference (>= ₹0.01), ignoring JS sub-paisa floating-point rounding
+            if (Math.abs(priceDifference) >= 0.01 || Math.abs(mrpDifference) >= 0.01) {
+              if (!pendingAlertsMap.has(priceAlertKey)) {
+                const priceAlert: MonitorAlert = {
+                  id: `alert_price_${sku}_${Date.now()}`,
+                  type: 'PRICE_CHANGE',
+                  severity: 'WARNING',
+                  sku,
+                  productName: item.name,
+                  category: item.product.category || item.product.parentCategory,
+                  createdAt: new Date().toISOString(),
+                  status: 'PENDING',
+                  details: {
+                    oldPrice: item.currentPrice,
+                    newPrice: officialPrice,
+                    oldMrp: item.currentMrp,
+                    newMrp: resolvedMrp,
+                    priceDiff: priceDifference,
+                    mrpDiff: mrpDifference,
+                    officialUrl: `https://www.amway.in/p/${sku}`,
+                  },
+                };
+                pendingAlertsMap.set(priceAlertKey, priceAlert);
+              }
+            } else if (pendingAlertsMap.has(priceAlertKey)) {
+              // If price is currently aligned, clear any stale pending price alert
+              pendingAlertsMap.delete(priceAlertKey);
+            }
+          }
+        })
+      );
+
+      if (i + batchSize < itemsToCheck.length) {
+        await new Promise((r) => setTimeout(r, 100));
       }
     }
 
@@ -665,19 +780,18 @@ export async function runMonitorCheck(): Promise<MonitorData> {
     const now = new Date();
     const nextScan = new Date(now.getTime() + memoryData.settings.intervalMinutes * 60 * 1000);
 
-    memoryData.isScanning = false;
     memoryData.lastScanTimestamp = now.toISOString();
     memoryData.nextScanTimestamp = nextScan.toISOString();
     memoryData.lastScanDurationMs = duration;
     memoryData.totalProductsChecked = checkedCount;
     memoryData.alerts = Array.from(pendingAlertsMap.values());
 
-    saveMonitorData();
     console.log(
-      `[MonitorService] ✅ Scan completed in ${duration}ms! Found ${memoryData.alerts.length} active alerts.`
+      `[MonitorService] Scan completed in ${duration}ms! Found ${memoryData.alerts.length} active alerts.`
     );
   } catch (err: any) {
     console.error('[MonitorService] Scan error:', err);
+  } finally {
     memoryData.isScanning = false;
     saveMonitorData();
   }
@@ -701,18 +815,54 @@ export async function applyAlertAction(alertId: string): Promise<{ success: bool
     if (alert.type === 'PRICE_CHANGE' && alert.details.newPrice) {
       // Update catalog product price & MRP
       const catalog = getCatalog();
+      // Locate the product by SKU, ID, or variant SKU
       const existing = catalog.find(
-        (p) => p.sku?.toLowerCase() === alert.sku.toLowerCase() || p.id?.toLowerCase() === alert.sku.toLowerCase()
+        (p) =>
+          p.sku?.toLowerCase() === alert.sku.toLowerCase() ||
+          p.id?.toLowerCase() === alert.sku.toLowerCase() ||
+          p.variants?.some((v) => v.sku?.toLowerCase() === alert.sku.toLowerCase())
       );
       if (existing) {
-        const newPrice = alert.details.newPrice;
-        const newMrp = alert.details.newMrp || alert.details.oldMrp || existing.mrp;
+        const newPrice = Math.round(Number(alert.details.newPrice) * 100) / 100;
+        const newMrp = Math.round(Number(alert.details.newMrp || alert.details.oldMrp || existing.mrp) * 100) / 100;
+        const newSavings = Math.max(0, Math.round((newMrp - newPrice) * 100) / 100);
+        const newDiscount = newMrp > newPrice ? Math.round(((newMrp - newPrice) / newMrp) * 100) : 0;
+
+        let updatedVariants = existing.variants;
+        let isPrimaryVariantUpdated = false;
+
+        if (existing.variants && existing.variants.length > 0) {
+          updatedVariants = existing.variants.map((v, idx) => {
+            if (v.sku?.toLowerCase() === alert.sku.toLowerCase()) {
+              if (idx === 0) isPrimaryVariantUpdated = true;
+              return {
+                ...v,
+                price: newPrice,
+                mrp: newMrp,
+                savings: newSavings,
+                discountPercent: newDiscount,
+              };
+            }
+            return v;
+          });
+        }
+
+        // If product has no variants or the primary variant was updated, update parent price & MRP
+        const shouldUpdateTopLevel =
+          !existing.variants ||
+          existing.variants.length === 0 ||
+          isPrimaryVariantUpdated ||
+          existing.sku?.toLowerCase() === alert.sku.toLowerCase();
+
         upsertProduct({
           ...existing,
-          price: newPrice,
-          mrp: newMrp,
-          savings: Math.max(0, newMrp - newPrice),
-          priceString: `MRP: ₹${newMrp} | Direct Selling Price: ₹${newPrice}`,
+          price: shouldUpdateTopLevel ? newPrice : existing.price,
+          mrp: shouldUpdateTopLevel ? newMrp : existing.mrp,
+          savings: shouldUpdateTopLevel ? newSavings : existing.savings,
+          priceString: shouldUpdateTopLevel
+            ? `MRP: ₹${newMrp} | Direct Selling Price: ₹${newPrice}`
+            : existing.priceString,
+          variants: updatedVariants,
         });
       }
       alert.status = 'APPLIED';
@@ -734,11 +884,129 @@ export async function applyAlertAction(alertId: string): Promise<{ success: bool
     }
 
     if (alert.type === 'NEW_PRODUCT') {
+      const sku = alert.sku;
+      const id = sku;
+      const price = Math.round(Number(alert.details.price || 0) * 100) / 100;
+      const mrp = Math.round(Number(alert.details.mrp || price) * 100) / 100;
+      const weight = alert.details.size || 'Standard Pack';
+      const image = alert.details.imageUrl || `/images/products/${sku}.png`;
+
+      // Map category to Supabase categories table IDs
+      let category = alert.category || 'Nutritional';
+      let categoryId = 'category3';
+      let parentCategory = 'Nutritional';
+      let parentCategoryId = 'nutritional';
+
+      const catLower = category.toLowerCase();
+      const nameLower = alert.productName.toLowerCase();
+
+      if (catLower.includes('protein') || nameLower.includes('protein')) {
+        category = 'Protein Powders';
+        categoryId = 'category1';
+        parentCategory = 'Nutritional';
+        parentCategoryId = 'nutritional';
+      } else if (catLower.includes('weight') || nameLower.includes('shake')) {
+        category = 'Weight Management';
+        categoryId = 'category2';
+        parentCategory = 'Nutritional';
+        parentCategoryId = 'nutritional';
+      } else if (catLower.includes('gumm') || nameLower.includes('gummy')) {
+        category = 'Nutritional Gummies';
+        categoryId = 'category4';
+        parentCategory = 'Nutritional';
+        parentCategoryId = 'nutritional';
+      } else if (
+        catLower.includes('herb') ||
+        catLower.includes('ayurved') ||
+        nameLower.includes('shigru') ||
+        nameLower.includes('kalamegha') ||
+        nameLower.includes('moringa') ||
+        nameLower.includes('amla')
+      ) {
+        category = 'Traditional Herbs';
+        categoryId = 'category5';
+        parentCategory = 'Nutritional';
+        parentCategoryId = 'nutritional';
+      } else if (catLower.includes('supplement') || catLower.includes('nutrit') || catLower.includes('daily')) {
+        category = 'Daily Supplements';
+        categoryId = 'category3';
+        parentCategory = 'Nutritional';
+        parentCategoryId = 'nutritional';
+      } else if (catLower.includes('beauty') || catLower.includes('skin') || catLower.includes('face') || catLower.includes('cream')) {
+        category = 'Beauty';
+        categoryId = 'beauty';
+        parentCategory = 'Beauty';
+        parentCategoryId = 'beauty';
+      } else if (catLower.includes('personal') || catLower.includes('oral') || catLower.includes('tooth') || catLower.includes('hair')) {
+        category = 'Personal Care';
+        categoryId = 'personal_care';
+        parentCategory = 'Personal Care';
+        parentCategoryId = 'personal_care';
+      } else if (catLower.includes('home') || catLower.includes('living') || catLower.includes('wash') || catLower.includes('clean')) {
+        category = 'Home & Living';
+        categoryId = 'home_living';
+        parentCategory = 'Home & Living';
+        parentCategoryId = 'home_living';
+      }
+
+      // Load official cached details if present
+      let officialAmwayData: Record<string, any> = {};
+      try {
+        const officialPath = getOfficialDetailsFilePath();
+        if (fs.existsSync(officialPath)) {
+          officialAmwayData = JSON.parse(fs.readFileSync(officialPath, 'utf-8'));
+        }
+      } catch (e) { }
+
+      const existingOfficial = officialAmwayData[sku] || {};
+      const galleryImages = (existingOfficial.galleryImages && existingOfficial.galleryImages.length > 0)
+        ? existingOfficial.galleryImages
+        : [image];
+
+      const uspText = existingOfficial.benefitsHtml
+        ? existingOfficial.benefitsHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)
+        : `${alert.productName} - Authentic formulation manufactured by Amway India.`;
+
+      upsertProduct({
+        id,
+        sku,
+        name: alert.productName,
+        category,
+        categoryId,
+        parentCategory,
+        parentCategoryId,
+        weight,
+        pack_sizes: [weight],
+        price,
+        mrp,
+        savings: Math.max(0, mrp - price),
+        priceString: `MRP: ₹${mrp} | Direct Selling Price: ₹${price}`,
+        image,
+        images: galleryImages,
+        usp: uspText,
+        inStock: alert.details.inStock ?? true,
+        officialDetails: {
+          sku,
+          officialName: alert.productName,
+          price,
+          retailPrice: mrp,
+          detailsHtml: existingOfficial.detailsHtml || `<p>${uspText}</p>`,
+          featuresHtml: existingOfficial.featuresHtml || '',
+          benefitsHtml: existingOfficial.benefitsHtml || '',
+          howToUseHtml: existingOfficial.howToUseHtml || '',
+          ingredientsData: existingOfficial.ingredientsData || { preText: '', specificationTable: [] },
+          faqs: existingOfficial.faqs || [],
+          galleryImages,
+          classifications: existingOfficial.classifications || [],
+          manufacturingDetails: existingOfficial.manufacturingDetails || '',
+        },
+      });
+
       alert.status = 'APPLIED';
       saveMonitorData();
       return {
         success: true,
-        message: `Acknowledged alert for ${alert.productName}. You can add it manually to your catalog with verified category and price.`,
+        message: `Successfully added ${alert.productName} (${sku}) to the store catalog!`,
       };
     }
 
@@ -749,11 +1017,11 @@ export async function applyAlertAction(alertId: string): Promise<{ success: bool
 }
 
 /**
- * Apply all alerts of a specific type (Price changes or Stock updates)
+ * Apply all alerts of a specific type (Price changes, Stock updates, or New Products)
  */
-export async function applyAllAlertsOfType(type: 'PRICE_CHANGE' | 'STOCK_UNAVAILABLE') {
+export async function applyAllAlertsOfType(type: 'PRICE_CHANGE' | 'STOCK_UNAVAILABLE' | 'NEW_PRODUCT') {
   loadMonitorData();
-  if (type !== 'PRICE_CHANGE' && type !== 'STOCK_UNAVAILABLE') {
+  if (type !== 'PRICE_CHANGE' && type !== 'STOCK_UNAVAILABLE' && type !== 'NEW_PRODUCT') {
     return { success: false, count: 0 };
   }
   const targetAlerts = memoryData.alerts.filter((a) => a.type === type && a.status === 'PENDING');

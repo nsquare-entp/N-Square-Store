@@ -96,10 +96,12 @@ export function getDataDir(): string {
  * If so, it returns that. Otherwise, it returns the bundled seed file.
  */
 export function getDataFilePath(filename: string): string {
-  // 1. If mutated version exists in /tmp, always use it
-  const tmpFilePath = path.join(os.tmpdir(), 'nsquare_data', filename);
-  if (fs.existsSync(tmpFilePath)) {
-    return tmpFilePath;
+  // 1. In serverless environments (Vercel/Lambda), check /tmp first
+  if (isServerlessEnvironment()) {
+    const tmpFilePath = path.join(os.tmpdir(), 'nsquare_data', filename);
+    if (fs.existsSync(tmpFilePath)) {
+      return tmpFilePath;
+    }
   }
 
   // 2. Check the primary bundled data directory
@@ -206,13 +208,20 @@ export function atomicWriteJson(filePath: string, data: any): void {
   // In local development, ensure both amway-store/data and root data stay synchronized
   if (!isReadOnly && !targetPath.includes(os.tmpdir())) {
     try {
-      const rootDataPath = path.join(process.cwd(), 'data', filename);
-      const appDataPath = path.join(process.cwd(), 'amway-store', 'data', filename);
-      if (fs.existsSync(path.dirname(rootDataPath)) && rootDataPath !== targetPath && fs.existsSync(rootDataPath)) {
-        fs.writeFileSync(rootDataPath, JSON.stringify(data, null, 2), 'utf-8');
-      }
-      if (fs.existsSync(path.dirname(appDataPath)) && appDataPath !== targetPath && fs.existsSync(appDataPath)) {
-        fs.writeFileSync(appDataPath, JSON.stringify(data, null, 2), 'utf-8');
+      const syncTargets = [
+        path.join(process.cwd(), 'data', filename),
+        path.join(process.cwd(), 'amway-store', 'data', filename),
+        path.join(process.cwd(), '..', 'data', filename),
+        path.join(process.cwd(), '..', 'amway-store', 'data', filename),
+      ];
+      for (const cand of syncTargets) {
+        const resolvedCand = path.resolve(cand);
+        const resolvedTarget = path.resolve(targetPath);
+        if (resolvedCand !== resolvedTarget && fs.existsSync(path.dirname(resolvedCand))) {
+          try {
+            fs.writeFileSync(resolvedCand, JSON.stringify(data, null, 2), 'utf-8');
+          } catch {}
+        }
       }
     } catch {}
   }
