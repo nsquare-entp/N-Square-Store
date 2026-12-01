@@ -163,12 +163,24 @@ export default function ProductCard({ product, stockStatus = 'IN_STOCK' }: Produ
             </h3>
           </Link>
 
-          {/* Interactive Pack Size / Quantity Chips (Grouped Variants - Clean without SKU) */}
-          {variants.length > 1 && (
+          {/* Interactive Pack Size / Quantity Chips (Grouped Variants or Single Pack Tag - Clean without SKU) */}
+          {variants.some((v) => Boolean(cleanNetContent(v.weight) || v.weight)) && (
             <div className="flex flex-wrap items-center gap-1 pt-1 pb-1">
               {variants.map((v, vIdx) => {
-                const isSelected = selectedVariantIdx === vIdx;
                 const displayWeight = cleanNetContent(v.weight) || v.weight;
+                if (!displayWeight) return null;
+                if (variants.length === 1) {
+                  return (
+                    <span
+                      key={v.sku || vIdx}
+                      className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-teal-900 text-white shadow-2xs whitespace-nowrap"
+                      title={`Net Content: ${displayWeight}`}
+                    >
+                      {displayWeight}
+                    </span>
+                  );
+                }
+                const isSelected = selectedVariantIdx === vIdx;
                 return (
                   <button
                     key={v.sku || vIdx}

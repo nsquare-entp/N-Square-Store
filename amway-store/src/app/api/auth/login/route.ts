@@ -20,7 +20,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'Account not found. Customer accounts are exclusively created and verified by your N-Square Store consultant. Please connect with your consultant to get your account.',
+            'Account not found. Please check your mobile number or switch to "Create Account" to register.',
         },
         { status: 401 }
       );

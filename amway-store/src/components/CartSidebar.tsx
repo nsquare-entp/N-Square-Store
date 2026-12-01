@@ -264,10 +264,17 @@ export default function CartSidebar() {
               className="w-full py-3 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-black text-xs sm:text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
             >
               {isAuthenticated ? (
-                <>
-                  <Check className="w-4 h-4 text-white shrink-0" />
-                  <span>Review &amp; Submit Order Request →</span>
-                </>
+                user?.status === 'PENDING_APPROVAL' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                    <span>Account Approval Pending — View Cart →</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4 text-white shrink-0" />
+                    <span>Review &amp; Submit Order Request →</span>
+                  </>
+                )
               ) : (
                 <span>Review Cart &amp; Checkout →</span>
               )}

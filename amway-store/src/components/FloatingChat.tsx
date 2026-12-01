@@ -16,8 +16,8 @@ export default function FloatingChat() {
   const [isOpen, setIsOpen] = useState(false);
   const [customMsg, setCustomMsg] = useState('');
 
-  // Do not render the customer concierge widget on admin screens or full-screen gallery
-  if (!pathname || pathname.startsWith('/admin') || pathname.includes('/gallery')) {
+  // Do not render the customer concierge widget on admin screens, candidate portals, or full-screen gallery
+  if (!pathname || pathname.startsWith('/admin') || pathname.startsWith('/candidate') || pathname.includes('/gallery')) {
     return null;
   }
 

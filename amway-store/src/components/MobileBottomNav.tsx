@@ -34,8 +34,8 @@ export default function MobileBottomNav() {
     return pathname.startsWith(path);
   };
 
-  // Do not render the consumer store bottom bar in admin consoles or full-screen gallery
-  if (pathname?.startsWith('/admin') || pathname?.includes('/gallery')) {
+  // Do not render the consumer store bottom bar in admin consoles, candidate portals, or full-screen gallery
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/candidate') || pathname?.includes('/gallery')) {
     return null;
   }
 

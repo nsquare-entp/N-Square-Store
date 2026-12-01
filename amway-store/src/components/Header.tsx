@@ -33,8 +33,8 @@ export default function Header() {
     return pathname.startsWith(path);
   };
 
-  // Do not render the consumer store header on admin consoles or full-screen gallery
-  if (pathname?.startsWith('/admin') || pathname?.includes('/gallery')) {
+  // Do not render the consumer store header on admin consoles, candidate portals, or full-screen gallery
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/candidate') || pathname?.includes('/gallery')) {
     return null;
   }
 

@@ -20,6 +20,8 @@ import {
   RefreshCw,
   X,
   AlertTriangle,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { UserAccount, CustomerOrder, AccountUpdateRequest } from '../../types/user';
 import { getWhatsAppContactUrl } from '../../config/social';
@@ -51,7 +53,33 @@ export default function CustomerManagementStudio({
 }: CustomerManagementStudioProps) {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterTag, setFilterTag] = useState<'ALL' | 'NEEDS_ACTION' | 'ACTIVE' | 'VIP' | 'SUSPENDED'>('ALL');
+  const [filterTag, setFilterTag] = useState<'ALL' | 'PENDING_APPROVAL' | 'NEEDS_ACTION' | 'ACTIVE' | 'VIP' | 'SUSPENDED'>('ALL');
+  const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
+
+  const handleDirectApprove = async (u: UserAccount) => {
+    setApprovingUserId(u.id);
+    try {
+      const res = await adminFetch('/api/users', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: u.id, status: 'ACTIVE' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        onRefresh();
+        await dialog.success(
+          `Customer account "${u.name}" (${u.id}) is now ACTIVE and approved!`,
+          'Account Approved'
+        );
+      } else {
+        await dialog.error(data.error || 'Failed to approve customer account', 'Approval Failed');
+      }
+    } catch (err: any) {
+      await dialog.error(err.message || 'Error approving customer account', 'Error');
+    } finally {
+      setApprovingUserId(null);
+    }
+  };
 
   const handleDirectDelete = async (u: UserAccount) => {
     const confirmed = await dialog.confirm(
@@ -181,9 +209,14 @@ export default function CustomerManagementStudio({
     return Object.values(userMetrics).reduce((sum, m) => sum + m.totalSpent, 0);
   }, [userMetrics]);
 
+  const pendingApprovalCount = useMemo(() => {
+    return users.filter((u) => u.status === 'PENDING_APPROVAL').length;
+  }, [users]);
+
   const needsActionCount = useMemo(() => {
-    return Object.values(userMetrics).filter((m) => m.hasPendingOrder || m.hasOpenRequest).length;
-  }, [userMetrics]);
+    const actionRequiredUsers = Object.values(userMetrics).filter((m) => m.hasPendingOrder || m.hasOpenRequest).length;
+    return actionRequiredUsers + pendingApprovalCount;
+  }, [userMetrics, pendingApprovalCount]);
 
   // Filtered users list
   const filteredUsers = useMemo(() => {
@@ -201,8 +234,10 @@ export default function CustomerManagementStudio({
       });
     }
 
-    if (filterTag === 'NEEDS_ACTION') {
-      list = list.filter((u) => userMetrics[u.id]?.hasPendingOrder || userMetrics[u.id]?.hasOpenRequest);
+    if (filterTag === 'PENDING_APPROVAL') {
+      list = list.filter((u) => u.status === 'PENDING_APPROVAL');
+    } else if (filterTag === 'NEEDS_ACTION') {
+      list = list.filter((u) => u.status === 'PENDING_APPROVAL' || userMetrics[u.id]?.hasPendingOrder || userMetrics[u.id]?.hasOpenRequest);
     } else if (filterTag === 'ACTIVE') {
       list = list.filter((u) => u.status === 'ACTIVE');
     } else if (filterTag === 'VIP') {
@@ -259,7 +294,7 @@ export default function CustomerManagementStudio({
             <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Registered Accounts</div>
             <div className="text-xl font-black text-slate-900 mt-0.5">{users.length}</div>
             <div className="text-[10px] text-teal-700 font-medium">
-              {users.filter((u) => u.status === 'ACTIVE').length} Active • {users.filter((u) => u.status === 'SUSPENDED').length} Suspended
+              {users.filter((u) => u.status === 'ACTIVE').length} Active • {pendingApprovalCount} Pending
             </div>
           </div>
 
@@ -269,10 +304,12 @@ export default function CustomerManagementStudio({
             <div className="text-[10px] text-slate-500 font-medium">{orders.length} total consignments</div>
           </div>
 
-          <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200/80">
+          <div className={`rounded-2xl p-3 border ${pendingApprovalCount > 0 ? 'bg-amber-50/80 border-amber-300 shadow-2xs' : 'bg-slate-50 border-slate-200/80'}`}>
             <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Action Needed</div>
             <div className="text-xl font-black text-amber-600 mt-0.5">{needsActionCount}</div>
-            <div className="text-[10px] text-slate-500 font-medium">Pending order requests / Inquiries</div>
+            <div className="text-[10px] text-slate-500 font-medium">
+              {pendingApprovalCount > 0 ? `${pendingApprovalCount} pending approval` : 'Pending order requests / Inquiries'}
+            </div>
           </div>
 
           <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200/80">
@@ -318,6 +355,20 @@ export default function CustomerManagementStudio({
             }`}
           >
             All Accounts ({users.length})
+          </button>
+
+          <button
+            onClick={() => setFilterTag('PENDING_APPROVAL')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
+              filterTag === 'PENDING_APPROVAL'
+                ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
+                : pendingApprovalCount > 0
+                  ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300 animate-pulse font-bold'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-800 shrink-0" />
+            <span>Pending Approval ({pendingApprovalCount})</span>
           </button>
 
           <button
@@ -426,10 +477,12 @@ export default function CustomerManagementStudio({
                       className={`text-[10px] sm:text-xs font-black px-2 py-0.5 rounded-full uppercase tracking-wider inline-block ${
                         u.status === 'ACTIVE'
                           ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                          : 'bg-rose-100 text-rose-800 border border-rose-300'
+                          : u.status === 'PENDING_APPROVAL'
+                            ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse font-bold'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
                       }`}
                     >
-                      {u.status}
+                      {u.status === 'PENDING_APPROVAL' ? 'PENDING APPROVAL' : u.status}
                     </span>
                   </div>
                 </div>
@@ -489,6 +542,32 @@ export default function CustomerManagementStudio({
                     )}
                   </div>
                 </div>
+
+                {/* 1-Click Quick Approve Banner for Pending Accounts */}
+                {u.status === 'PENDING_APPROVAL' && (
+                  <div className="p-2.5 bg-amber-50 rounded-2xl border border-amber-200 space-y-2" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between text-xs text-amber-950 font-bold">
+                      <span className="flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Self-Registered (Needs Approval)</span>
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => handleDirectApprove(u)}
+                      disabled={approvingUserId === u.id}
+                      className="w-full py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-xl text-xs font-black shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-75 transition-all"
+                    >
+                      {approvingUserId === u.id ? (
+                        <span>Approving Account...</span>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                          <span>1-Click Approve Account</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
 
                 {/* Bottom Action Row */}
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">

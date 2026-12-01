@@ -447,6 +447,27 @@ export default function CustomerDetailPage() {
     }
   };
 
+  // Approve User Account (1-Click)
+  const handleApproveUser = async () => {
+    if (!user) return;
+    try {
+      const res = await adminFetch('/api/users', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: user.id, status: 'ACTIVE' }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Customer account "${user.name}" approved and activated successfully!`);
+        loadCustomerData();
+      } else {
+        alert(data.error || 'Failed to approve account');
+      }
+    } catch (e: any) {
+      alert('Error approving account: ' + e.message);
+    }
+  };
+
   // Toggle User Status
   const handleToggleStatus = async () => {
     if (!user) return;
@@ -861,10 +882,12 @@ export default function CustomerDetailPage() {
                         className={`text-xs font-black px-2.5 py-0.5 rounded-full ${
                           user.status === 'ACTIVE'
                             ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                            : user.status === 'PENDING_APPROVAL'
+                              ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse font-bold'
+                              : 'bg-rose-100 text-rose-800 border border-rose-300'
                         }`}
                       >
-                        {user.status}
+                        {user.status === 'PENDING_APPROVAL' ? 'PENDING APPROVAL' : user.status}
                       </span>
                       <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded font-bold">
                         {user.id}
@@ -916,6 +939,16 @@ export default function CustomerDetailPage() {
                     <Edit2 className="w-3.5 h-3.5 text-slate-500" />
                     <span>Edit Profile / Password</span>
                   </button>
+
+                  {user.status === 'PENDING_APPROVAL' && (
+                    <button
+                      onClick={handleApproveUser}
+                      className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-xl text-xs font-black transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                      <span>1-Click Approve Customer</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={handleToggleStatus}
@@ -1009,6 +1042,32 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
             </div>
+
+            {/* Pending Approval Notice Banner */}
+            {user.status === 'PENDING_APPROVAL' && (
+              <div className="bg-amber-50 border-2 border-amber-300 rounded-3xl p-5 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5 text-amber-950">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0 mt-0.5">
+                    <Clock className="w-5 h-5 text-amber-800" />
+                  </div>
+                  <div>
+                    <h3 className="font-black text-sm text-amber-950">
+                      Customer Registration Submitted — Awaiting Approval
+                    </h3>
+                    <p className="text-xs text-amber-900/90 mt-0.5 max-w-2xl leading-relaxed">
+                      This customer self-registered online and is currently pending verification. Click &quot;1-Click Approve Customer&quot; to authorize full shopping and direct order placement.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleApproveUser}
+                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-black rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                  <span>1-Click Approve Customer</span>
+                </button>
+              </div>
+            )}
 
             {/* 2. Customer Summary Metric Cards (Full Width 4 Cols) */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">

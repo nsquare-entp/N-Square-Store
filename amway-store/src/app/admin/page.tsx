@@ -378,7 +378,7 @@ export default function AdminPage() {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [userStatusFilter, setUserStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
+  const [userStatusFilter, setUserStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED' | 'PENDING_APPROVAL'>('ALL');
   const [requestsOnlyFilter, setRequestsOnlyFilter] = useState(false);
 
   // Orders state
@@ -407,7 +407,7 @@ export default function AdminPage() {
     state: string;
     pincode: string;
     notes: string;
-    status: 'ACTIVE' | 'SUSPENDED';
+    status: 'ACTIVE' | 'SUSPENDED' | 'PENDING_APPROVAL';
     inquiryId?: string;
   }>({
     name: '',
@@ -2110,6 +2110,14 @@ export default function AdminPage() {
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>Live Store</span>
+          </Link>
+          <Link
+            href="/admin/partners"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-black text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl shadow-xs transition-all whitespace-nowrap"
+            title="Empowerment Global Partner Selection & 30-Day Core Run Studio"
+          >
+            <Users className="w-3.5 h-3.5 text-teal-400" />
+            <span>Partner Studio</span>
           </Link>
           <Link
             href="/validation"

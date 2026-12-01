@@ -16,7 +16,7 @@ export interface UserAccount {
   address?: UserAddress;
   inquiryId?: string; // original lead inquiry if converted
   cart: CartItem[]; // synced active cart items
-  status: 'ACTIVE' | 'SUSPENDED';
+  status: 'ACTIVE' | 'SUSPENDED' | 'PENDING_APPROVAL';
   notes?: string; // admin verification notes
   createdAt: string;
   updatedAt: string;

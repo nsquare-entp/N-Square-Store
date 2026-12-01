@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShoppingCart, MessageSquare, MapPin, Sparkles, Check, ArrowRight, Loader2, X } from 'lucide-react';
+import { ShoppingCart, MessageSquare, MapPin, Sparkles, Check, ArrowRight, Loader2, X, Clock, Lock } from 'lucide-react';
 import { useCartStore } from '../../store/useCartStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { dialog } from '../../store/useDialogStore';
@@ -77,6 +77,17 @@ export default function CartPage() {
     e.preventDefault();
     if (!isAuthenticated || !user) {
       router.push('/profile');
+      return;
+    }
+
+    if (user.status === 'PENDING_APPROVAL') {
+      await dialog.alert(
+        'Your customer account is currently awaiting administrator approval. Order checkout will be unlocked as soon as your account is approved.',
+        {
+          title: 'Account Approval Pending',
+          type: 'warning',
+        }
+      );
       return;
     }
 
@@ -485,8 +496,8 @@ export default function CartPage() {
                   <MapPin className="w-4 h-4 text-teal-700 shrink-0" />
                   <span>Confirm Shipping Destination</span>
                 </span>
-                <span className="text-[11px] text-teal-800 font-semibold">
-                  Verified Member: {user.name}
+                <span className={`text-[11px] font-semibold ${user.status === 'PENDING_APPROVAL' ? 'text-amber-800' : 'text-teal-800'}`}>
+                  {user.status === 'PENDING_APPROVAL' ? 'Pending Approval' : 'Verified Member'}: {user.name}
                 </span>
               </div>
 
@@ -601,29 +612,73 @@ export default function CartPage() {
 
             {/* CHECKOUT ACTION BUTTONS */}
             {isAuthenticated && user ? (
-              /* Authenticated User: Submit Direct Order Request */
-              <div className="space-y-3 pt-2">
-                <button
-                  onClick={handleSubmitDirectOrder}
-                  disabled={isSubmittingOrder}
-                  className="w-full py-3.5 sm:py-4 px-4 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-black text-xs sm:text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
-                >
-                  {isSubmittingOrder ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-white" />
-                      <span>Submitting Order Request...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>Submit Order Request</span>
-                    </>
-                  )}
-                </button>
-                <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-                  Admin will review your request, apply your direct member discount, and generate your official bill in your account dashboard.
-                </p>
-              </div>
+              user.status === 'PENDING_APPROVAL' ? (
+                /* Authenticated User but PENDING_APPROVAL: Gated Checkout */
+                <div className="space-y-3 pt-2">
+                  <div className="bg-amber-50 rounded-2xl p-4 border border-amber-300 text-xs text-amber-950 space-y-2">
+                    <div className="font-bold flex items-center gap-2 text-amber-900">
+                      <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>Account Pending Admin Approval</span>
+                    </div>
+                    <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                      Your account registration has been submitted and is awaiting administrator verification. Store checkout and order requests will be immediately unlocked as soon as your account is approved.
+                    </p>
+                    <a
+                      href={getWhatsAppContactUrl(
+                        `Hello Admin, I have registered my account (${user.name}, Mobile: ${user.mobile}). Please review and approve my account so I can complete my order. Thank you!`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-teal-800 hover:text-teal-950 font-bold underline cursor-pointer pt-0.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Ping Admin on WhatsApp for Quick Approval →</span>
+                    </a>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full py-3.5 sm:py-4 px-4 rounded-2xl bg-slate-100 text-slate-500 border border-slate-300 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-not-allowed opacity-85"
+                  >
+                    <Lock className="w-4 h-4 text-slate-400" />
+                    <span>Checkout Locked — Awaiting Approval</span>
+                  </button>
+
+                  <div className="text-center pt-1">
+                    <Link
+                      href="/profile"
+                      className="text-xs font-bold text-teal-800 hover:underline"
+                    >
+                      View Account Status in Profile →
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                /* Authenticated User: Submit Direct Order Request */
+                <div className="space-y-3 pt-2">
+                  <button
+                    onClick={handleSubmitDirectOrder}
+                    disabled={isSubmittingOrder}
+                    className="w-full py-3.5 sm:py-4 px-4 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-black text-xs sm:text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
+                  >
+                    {isSubmittingOrder ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-white" />
+                        <span>Submitting Order Request...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Submit Order Request</span>
+                      </>
+                    )}
+                  </button>
+                  <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+                    Admin will review your request, apply your direct member discount, and generate your official bill in your account dashboard.
+                  </p>
+                </div>
+              )
             ) : (
               /* First-Time User: Request First Order via WhatsApp */
               <div className="space-y-3 pt-2">

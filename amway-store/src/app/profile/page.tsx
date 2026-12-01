@@ -81,11 +81,26 @@ export default function ProfilePage() {
   }, []);
 
   // Login form state
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [loginKey, setLoginKey] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
+
+  // Register form state
+  const [regName, setRegName] = useState('');
+  const [regMobile, setRegMobile] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regShowPassword, setRegShowPassword] = useState(false);
+  const [regEmail, setRegEmail] = useState('');
+  const [regStreet, setRegStreet] = useState('');
+  const [regCity, setRegCity] = useState('');
+  const [regState, setRegState] = useState('');
+  const [regPincode, setRegPincode] = useState('');
+  const [showAddressFields, setShowAddressFields] = useState(false);
+  const [regLoading, setRegLoading] = useState(false);
+  const [regError, setRegError] = useState('');
 
   // Credentials Request Popup State (Unauthenticated)
   const [showCredentialsModal, setShowCredentialsModal] = useState(false);
@@ -305,6 +320,70 @@ export default function ProfilePage() {
     }
   };
 
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError('');
+
+    if (!regName.trim()) {
+      setRegError('Please enter your full name.');
+      return;
+    }
+
+    const cleanDigits = regMobile.replace(/\D/g, '');
+    if (cleanDigits.length < 10) {
+      setRegError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (!regPassword.trim() || regPassword.trim().length < 6) {
+      setRegError('Password must be at least 6 characters long.');
+      return;
+    }
+
+    setRegLoading(true);
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: regName.trim(),
+          mobile: cleanDigits,
+          password: regPassword.trim(),
+          email: regEmail.trim() || undefined,
+          address: {
+            street: regStreet.trim() || undefined,
+            city: regCity.trim() || undefined,
+            state: regState.trim() || undefined,
+            pincode: regPincode.trim() || undefined,
+          },
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setRegError(data.error || 'Failed to register account.');
+        return;
+      }
+
+      const incomingUser: UserAccount = data.user;
+      const currentLocalItems = useCartStore.getState().items;
+
+      if (currentLocalItems.length > 0) {
+        setPendingUser(incomingUser);
+        setIsCartMergeModalOpen(true);
+        return;
+      }
+
+      // Auto login newly registered user (will show Pending Admin Approval state)
+      login(incomingUser);
+      setActiveTab('profile');
+    } catch (err: any) {
+      setRegError('Network error while registering account. Please try again.');
+    } finally {
+      setRegLoading(false);
+    }
+  };
+
   // Option 1: YES - Add guest items into user's synced cart and update database
   const handleAddGuestCart = async () => {
     if (!pendingUser) return;
@@ -498,94 +577,352 @@ export default function ProfilePage() {
     return (
       <div className="w-full flex justify-center pt-1 sm:pt-2 pb-10">
         <div className="w-full max-w-md">
-          {/* Title & Subtitle */}
-          <div className="text-center mb-6">
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">Customer Login</h1>
-            <p className="text-sm text-slate-600 mt-1">Login to track orders, invoices, and your synced wellness cart.</p>
-          </div>
-
-          {/* Info Alert */}
-          <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 mb-6 shadow-xs text-xs text-amber-950 leading-relaxed text-center sm:text-left">
-            Access credentials will be provided only by admin, Please request admin by{' '}
+          {/* Mode Switcher Tabs */}
+          <div className="flex items-center p-1 bg-slate-200/70 rounded-2xl mb-5 border border-slate-300/80 shadow-2xs">
             <button
               type="button"
-              onClick={() => setShowCredentialsModal(true)}
-              className="text-teal-800 font-bold underline hover:text-teal-900 cursor-pointer"
+              onClick={() => {
+                setAuthMode('login');
+                setLoginError('');
+                setRegError('');
+              }}
+              className={`flex-1 py-2.5 text-xs font-black rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                authMode === 'login'
+                  ? 'bg-white text-teal-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              clicking here
-            </button>.
+              <Lock className="w-3.5 h-3.5" />
+              <span>Customer Login</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setLoginError('');
+                setRegError('');
+              }}
+              className={`flex-1 py-2.5 text-xs font-black rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                authMode === 'register'
+                  ? 'bg-white text-teal-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-teal-700" />
+              <span>Create Account</span>
+            </button>
           </div>
 
-          {/* Login Card */}
-          <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-200/80">
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              {loginError && (
-                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                  <span>{loginError}</span>
-                </div>
-              )}
+          {/* Title & Subtitle */}
+          <div className="text-center mb-5">
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+              {authMode === 'login' ? 'Customer Login' : 'Create Customer Account'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+              {authMode === 'login'
+                ? 'Login to track orders, personalized invoices, and your synced wellness cart.'
+                : 'Self-service registration: Fill basic details to request verified account access.'}
+            </p>
+          </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Mobile Number
-                </label>
-                <input
-                  type="tel"
-                  value={loginKey}
-                  onChange={(e) => setLoginKey(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-3.5 pr-12 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showPassword ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="submit"
-                  disabled={loginLoading}
-                  className="flex-1 py-3 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all duration-200 transform hover:-translate-y-0.5 disabled:opacity-75 disabled:transform-none disabled:cursor-not-allowed text-sm cursor-pointer flex items-center justify-center gap-2"
-                >
-                  {loginLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-white" />
-                      <span>Logging in...</span>
-                    </>
-                  ) : (
-                    <span>Login</span>
-                  )}
-                </button>
-
+          {/* Info Banner */}
+          <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-3.5 mb-5 shadow-xs text-xs text-amber-950 leading-relaxed text-center sm:text-left">
+            {authMode === 'login' ? (
+              <span>
+                New customer?{' '}
                 <button
                   type="button"
-                  onClick={() => setShowCredentialsModal(true)}
-                  className="flex-1 py-3 px-4 border border-teal-600/40 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold rounded-xl shadow-xs transition-all text-sm cursor-pointer text-center"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setLoginError('');
+                  }}
+                  className="text-teal-800 font-black underline hover:text-teal-950 cursor-pointer"
                 >
-                  Request Credentials
+                  Create your account here
                 </button>
-              </div>
-            </form>
+                . Accounts are verified by admin before store checkout is unlocked.
+              </span>
+            ) : (
+              <span>
+                ✨ <strong>Fast Self-Service:</strong> Only <strong>Name</strong>, <strong>Mobile</strong>, and <strong>Password</strong> are required. Once submitted, admin will approve your account.
+              </span>
+            )}
+          </div>
+
+          {/* Card Container */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-200/80">
+            {authMode === 'login' ? (
+              /* ---------------- LOGIN FORM ---------------- */
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                {loginError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Mobile Number / Login Key
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="Enter registered 10-digit mobile number"
+                    value={loginKey}
+                    onChange={(e) => setLoginKey(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="Enter your account password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full pl-3.5 pr-12 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+                  <button
+                    type="submit"
+                    disabled={loginLoading}
+                    className="w-full sm:flex-1 py-3 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all duration-200 transform hover:-translate-y-0.5 disabled:opacity-75 disabled:transform-none disabled:cursor-not-allowed text-sm cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {loginLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-white" />
+                        <span>Logging in...</span>
+                      </>
+                    ) : (
+                      <span>Login to Account</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setLoginError('');
+                    }}
+                    className="w-full sm:flex-1 py-3 px-4 border border-teal-600/40 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold rounded-xl shadow-xs transition-all text-sm cursor-pointer text-center"
+                  >
+                    Create Account →
+                  </button>
+                </div>
+
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCredentialsModal(true)}
+                    className="text-[11px] text-slate-400 hover:text-teal-800 transition-colors cursor-pointer"
+                  >
+                    Forgot password or need help? Contact Admin on WhatsApp
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* ---------------- REGISTRATION FORM ---------------- */
+              <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
+                {regError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{regError}</span>
+                  </div>
+                )}
+
+                {/* Mandatory Field 1: Name */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Full Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Ramesh Kumar"
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
+                  />
+                </div>
+
+                {/* Mandatory Field 2: Mobile Number */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Mobile Number (10 Digits) <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="tel"
+                      required
+                      placeholder="e.g. 9876543210"
+                      value={regMobile}
+                      onChange={(e) => setRegMobile(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
+                    />
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    Your mobile number serves as your primary login identifier.
+                  </p>
+                </div>
+
+                {/* Mandatory Field 3: Password */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Password (Min 6 Characters) <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={regShowPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Create a secure password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      className="w-full pl-3.5 pr-12 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRegShowPassword(!regShowPassword)}
+                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {regShowPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Optional Field: Email */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Email Address <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="name@example.com"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-600 focus:border-teal-600 focus:bg-white outline-none transition-all font-medium text-slate-900"
+                  />
+                </div>
+
+                {/* Optional Address Accordion Toggle */}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddressFields(!showAddressFields)}
+                    className="text-xs text-teal-800 font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>{showAddressFields ? '− Hide Delivery Address' : '+ Add Delivery Address (Optional)'}</span>
+                  </button>
+
+                  {showAddressFields && (
+                    <div className="mt-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5 animate-fadeInOverlay">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">
+                          Street Address / Locality
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="House/Flat, Street name, Locality"
+                          value={regStreet}
+                          onChange={(e) => setRegStreet(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 outline-none focus:border-teal-600"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">
+                            City
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Hyderabad"
+                            value={regCity}
+                            onChange={(e) => setRegCity(e.target.value)}
+                            className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 outline-none focus:border-teal-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">
+                            Pincode
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 500001"
+                            value={regPincode}
+                            onChange={(e) => setRegPincode(e.target.value)}
+                            className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 outline-none focus:border-teal-600"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">
+                          State
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Telangana"
+                          value={regState}
+                          onChange={(e) => setRegState(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 outline-none focus:border-teal-600"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Submit Registration Button */}
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={regLoading}
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all duration-200 transform hover:-translate-y-0.5 disabled:opacity-75 disabled:transform-none disabled:cursor-not-allowed text-sm cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {regLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-white" />
+                        <span>Registering Account...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                        <span>Create Account &amp; Submit for Approval</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setRegError('');
+                    }}
+                    className="text-xs text-slate-600 hover:text-teal-800 transition-colors cursor-pointer"
+                  >
+                    Already have an account? <span className="font-bold underline text-teal-800">Log In here</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           {/* Credentials Request Modal */}
@@ -696,10 +1033,17 @@ export default function ProfilePage() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">{user.name}</h1>
-                <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs px-2.5 py-0.5 rounded-full font-bold">
-                  <Check className="w-3 h-3 text-emerald-600" />
-                  <span>Verified Customer</span>
-                </span>
+                {user.status === 'PENDING_APPROVAL' ? (
+                  <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 text-xs px-2.5 py-0.5 rounded-full font-bold">
+                    <Clock className="w-3 h-3 text-amber-700 animate-spin-slow" />
+                    <span>Pending Admin Approval</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs px-2.5 py-0.5 rounded-full font-bold">
+                    <Check className="w-3 h-3 text-emerald-600" />
+                    <span>Verified Customer</span>
+                  </span>
+                )}
                 <span className="bg-slate-100 text-slate-700 text-xs px-2.5 py-0.5 rounded-full font-mono font-semibold">
                   {user.id}
                 </span>
@@ -735,6 +1079,37 @@ export default function ProfilePage() {
             </button>
           </div>
         </div>
+
+        {/* Pending Approval Banner */}
+        {user.status === 'PENDING_APPROVAL' && (
+          <div className="bg-gradient-to-r from-amber-50 via-amber-100/70 to-amber-50 border-2 border-amber-300 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xs flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-2xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+              <Clock className="w-5 h-5 text-amber-800" />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <h3 className="text-sm font-black text-amber-950 flex items-center gap-2">
+                <span>Account Registration Submitted — Awaiting Administrator Approval</span>
+              </h3>
+              <p className="text-xs text-amber-900/90 leading-relaxed">
+                Welcome to N-Square! Your account registration has been received and is waiting for administrator approval. 
+                You can view your profile information and browse store products. Once approved, checkout, direct order requests, and customer services will be immediately enabled.
+              </p>
+              <div className="pt-1 flex items-center gap-3 text-xs font-bold text-amber-900">
+                <a
+                  href={getWhatsAppContactUrl(
+                    `Hello Admin, I have registered my customer account (${user.name}, Mobile: ${user.mobile}, ID: ${user.id}). Please review and approve my account. Thank you!`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-teal-800 hover:text-teal-950 underline cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Need faster approval? Ping Admin on WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Tab Navigation with Theme Matching Icons & Scroll Hint */}
         <div className="relative flex items-center">
@@ -862,9 +1237,15 @@ export default function ProfilePage() {
             ) : orders.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/80">
                 <Package className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="font-bold text-slate-800 text-base mb-1">No Orders Processed Yet</h3>
+                <h3 className="font-bold text-slate-800 text-base mb-1">
+                  {user?.status === 'PENDING_APPROVAL'
+                    ? 'Account Pending Approval'
+                    : 'No Orders Processed Yet'}
+                </h3>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto mb-5 leading-relaxed">
-                  When you submit an order request from your cart, your order flow, bill, live tracking, and official invoices will appear here in real time.
+                  {user?.status === 'PENDING_APPROVAL'
+                    ? 'Your account registration has been submitted. As soon as the administrator verifies your account, you will be able to submit orders from your cart and track them here.'
+                    : 'When you submit an order request from your cart, your order flow, bill, live tracking, and official invoices will appear here in real time.'}
                 </p>
                 <button
                   onClick={() => setActiveTab('cart')}
@@ -1280,7 +1661,9 @@ export default function ProfilePage() {
                   </span>
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 flex items-center justify-between">
                     <span>{user.mobile}</span>
-                    <span className="text-xs text-emerald-600 font-bold">Verified</span>
+                    <span className={`text-xs font-bold ${user.status === 'PENDING_APPROVAL' ? 'text-amber-700' : 'text-emerald-600'}`}>
+                      {user.status === 'PENDING_APPROVAL' ? 'Pending Approval' : 'Verified'}
+                    </span>
                   </div>
                 </div>
 

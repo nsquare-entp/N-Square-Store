@@ -77,7 +77,7 @@ export default function AdminCustomersPage() {
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterTag, setFilterTag] = useState<'ALL' | 'NEEDS_ACTION' | 'ACTIVE' | 'VIP' | 'SUSPENDED'>('ALL');
+  const [filterTag, setFilterTag] = useState<'ALL' | 'PENDING_APPROVAL' | 'NEEDS_ACTION' | 'ACTIVE' | 'VIP' | 'SUSPENDED'>('ALL');
 
   // Customer 360 Drawer / Inspector State
   const [selectedUser, setSelectedUser] = useState<UserAccount | null>(null);
@@ -131,7 +131,7 @@ export default function AdminCustomersPage() {
     state: '',
     pincode: '',
     notes: '',
-    status: 'ACTIVE' as 'ACTIVE' | 'SUSPENDED',
+    status: 'ACTIVE' as 'ACTIVE' | 'SUSPENDED' | 'PENDING_APPROVAL',
   });
 
   // Add / Edit Order Modal
@@ -368,8 +368,10 @@ export default function AdminCustomersPage() {
       });
     }
 
-    if (filterTag === 'NEEDS_ACTION') {
-      list = list.filter((u) => userMetrics[u.id]?.hasPendingOrder || userMetrics[u.id]?.hasOpenRequest);
+    if (filterTag === 'PENDING_APPROVAL') {
+      list = list.filter((u) => u.status === 'PENDING_APPROVAL');
+    } else if (filterTag === 'NEEDS_ACTION') {
+      list = list.filter((u) => u.status === 'PENDING_APPROVAL' || userMetrics[u.id]?.hasPendingOrder || userMetrics[u.id]?.hasOpenRequest);
     } else if (filterTag === 'ACTIVE') {
       list = list.filter((u) => u.status === 'ACTIVE');
     } else if (filterTag === 'VIP') {
@@ -2207,6 +2209,7 @@ export default function AdminCustomersPage() {
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-teal-600 bg-white font-bold"
                   >
                     <option value="ACTIVE">ACTIVE (Authorized to log in &amp; shop)</option>
+                    <option value="PENDING_APPROVAL">PENDING APPROVAL (Waiting for verification)</option>
                     <option value="SUSPENDED">SUSPENDED (Locked from purchasing)</option>
                   </select>
                 </div>

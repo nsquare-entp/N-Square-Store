@@ -48,7 +48,7 @@ function mapRowToUser(row: any): UserAccount {
     address: row.address && typeof row.address === 'object' ? row.address : {},
     inquiryId: row.inquiry_id || undefined,
     cart: Array.isArray(row.cart) ? row.cart : [],
-    status: (row.status as 'ACTIVE' | 'SUSPENDED') || 'ACTIVE',
+    status: (row.status as 'ACTIVE' | 'SUSPENDED' | 'PENDING_APPROVAL') || 'ACTIVE',
     notes: row.notes || '',
     createdAt: row.created_at || new Date().toISOString(),
     updatedAt: row.updated_at || new Date().toISOString(),
@@ -187,7 +187,7 @@ export function createUser(data: {
   notes?: string;
   inquiryId?: string;
   cart?: CartItem[];
-  status?: 'ACTIVE' | 'SUSPENDED';
+  status?: 'ACTIVE' | 'SUSPENDED' | 'PENDING_APPROVAL';
 }): UserAccount {
   const users = getAllUsers();
   const id = `USR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
