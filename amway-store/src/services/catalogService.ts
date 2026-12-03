@@ -228,6 +228,44 @@ function extractCleanUsp(official?: OfficialProductDetails, fallback?: string): 
   return fallback || '';
 }
 
+function hasValidIngredientsData(ing?: OfficialIngredientsData | null): boolean {
+  if (!ing) return false;
+  const pre = String(ing.preText || '').replace(/<[^>]+>/g, '').trim();
+  const post = String(ing.postText || '').replace(/<[^>]+>/g, '').trim();
+  const tbl = Array.isArray(ing.specificationTable) ? ing.specificationTable : [];
+  return pre.length > 0 || post.length > 0 || tbl.length > 0;
+}
+
+function resolveIngredientsData(
+  cur: OfficialIngredientsData | undefined,
+  off: OfficialIngredientsData | undefined
+): OfficialIngredientsData | undefined {
+  if (cur && cur.specificationTable && cur.specificationTable.length > 0) return cur;
+  if (off && hasValidIngredientsData(off)) return off;
+  return hasValidIngredientsData(cur) ? cur : off || cur;
+}
+
+function hydrateVariantsWithOfficial(
+  variants: ProductVariant[] | undefined,
+  officialAmwayData: Record<string, OfficialProductDetails>
+): ProductVariant[] {
+  if (!Array.isArray(variants)) return [];
+  return variants.map((v) => {
+    const vOff = officialAmwayData[v.sku];
+    if (!vOff) return v;
+    const resolvedIng = resolveIngredientsData(v.ingredientsData, vOff.ingredientsData);
+    return {
+      ...v,
+      detailsHtml: v.detailsHtml && v.detailsHtml.trim() ? v.detailsHtml : vOff.detailsHtml,
+      featuresHtml: v.featuresHtml && v.featuresHtml.trim() ? v.featuresHtml : vOff.featuresHtml,
+      benefitsHtml: v.benefitsHtml && v.benefitsHtml.trim() ? v.benefitsHtml : vOff.benefitsHtml,
+      howToUseHtml: v.howToUseHtml && v.howToUseHtml.trim() ? v.howToUseHtml : vOff.howToUseHtml,
+      ingredientsData: resolvedIng,
+      faqs: v.faqs && v.faqs.length > 0 ? v.faqs : vOff.faqs,
+    };
+  });
+}
+
 const KNOWN_VARIANT_MAP: Record<string, ProductVariant[]> = {
   // NUTRILITE® All Plant Protein Powder
   '329861ID': [
@@ -500,6 +538,7 @@ function loadAllFromDisk(): CatalogProduct[] {
 
       activeProducts[i] = {
         ...p,
+        variants: hydrateVariantsWithOfficial(p.variants, officialAmwayData),
         officialDetails: {
           ...off,
           ...cur,
@@ -508,9 +547,7 @@ function loadAllFromDisk(): CatalogProduct[] {
           benefitsHtml: hasBenefits ? cur.benefitsHtml : off.benefitsHtml,
           howToUseHtml: hasUsage ? cur.howToUseHtml : off.howToUseHtml,
           faqs: hasFaqs ? cur.faqs : off.faqs,
-          ingredientsData: cur.ingredientsData && cur.ingredientsData.specificationTable && cur.ingredientsData.specificationTable.length > 0
-            ? cur.ingredientsData
-            : (off.ingredientsData || cur.ingredientsData),
+          ingredientsData: resolveIngredientsData(cur.ingredientsData, off.ingredientsData),
           galleryImages: cur.galleryImages && cur.galleryImages.length > 0
             ? cur.galleryImages
             : (off.galleryImages || p.images),
@@ -583,9 +620,7 @@ export async function syncCatalogFromSupabase(): Promise<CatalogProduct[] | null
             benefitsHtml: curOfficial.benefitsHtml && curOfficial.benefitsHtml.trim() ? curOfficial.benefitsHtml : off.benefitsHtml,
             howToUseHtml: curOfficial.howToUseHtml && curOfficial.howToUseHtml.trim() ? curOfficial.howToUseHtml : off.howToUseHtml,
             faqs: curOfficial.faqs && curOfficial.faqs.length > 0 ? curOfficial.faqs : off.faqs,
-            ingredientsData: curOfficial.ingredientsData && curOfficial.ingredientsData.specificationTable && curOfficial.ingredientsData.specificationTable.length > 0
-              ? curOfficial.ingredientsData
-              : (off.ingredientsData || curOfficial.ingredientsData),
+            ingredientsData: resolveIngredientsData(curOfficial.ingredientsData, off.ingredientsData),
             galleryImages: curOfficial.galleryImages && curOfficial.galleryImages.length > 0
               ? curOfficial.galleryImages
               : (off.galleryImages || (Array.isArray(row.images) ? row.images : [row.image])),
@@ -606,7 +641,7 @@ export async function syncCatalogFromSupabase(): Promise<CatalogProduct[] | null
         parentCategoryId: row.parent_category_id || 'nutritional',
         weight: row.weight,
         pack_sizes: Array.isArray(row.pack_sizes) ? row.pack_sizes : [row.weight],
-        variants: Array.isArray(row.variants) ? row.variants : [],
+        variants: hydrateVariantsWithOfficial(Array.isArray(row.variants) ? row.variants : [], officialAmwayData),
         price: Number(row.price),
         mrp: Number(row.mrp),
         savings: Number(row.savings) || Math.max(0, Number(row.mrp) - Number(row.price)),

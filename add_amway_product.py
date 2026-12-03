@@ -150,9 +150,9 @@ def extract_sections(prod):
             how_to_use_html = content
         elif sec_type == 'Ingredients':
             ingredients_data = {
-                'preText': sec.get('preText', ''),
-                'specificationTable': sec.get('specificationTable', []),
-                'postText': sec.get('postText', '')
+                'preText': sec.get('preText') or sec.get('content') or '',
+                'specificationTable': sec.get('specificationTable') or [],
+                'postText': sec.get('postText') or ''
             }
 
     faqs = prod.get('faqs', [])

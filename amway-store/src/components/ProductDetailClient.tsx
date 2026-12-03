@@ -47,6 +47,18 @@ function cleanNetContent(weight?: string): string {
   return weight.replace(/\s*\([0-9a-zA-Z_-]+(?:ID|SKU)?\)\s*/gi, '').trim();
 }
 
+function hasValidIngredientsData(ing?: {
+  preText?: string | null;
+  postText?: string | null;
+  specificationTable?: Array<any> | null;
+} | null): boolean {
+  if (!ing) return false;
+  const pre = (ing.preText || '').replace(/<[^>]+>/g, '').trim();
+  const post = (ing.postText || '').replace(/<[^>]+>/g, '').trim();
+  const tbl = Array.isArray(ing.specificationTable) ? ing.specificationTable : [];
+  return pre.length > 0 || post.length > 0 || tbl.length > 0;
+}
+
 function cleanTruncatedText(text?: string, limit = 56): string {
   if (!text) return '';
   if (text.length <= limit) return text;
@@ -128,7 +140,11 @@ export default function ProductDetailClient({ product, initialRequestedSku }: Pr
   const activeFeaturesHtml = currentVariant.featuresHtml || product.officialDetails?.featuresHtml || '';
   const activeBenefitsHtml = currentVariant.benefitsHtml || product.officialDetails?.benefitsHtml || '';
   const activeHowToUseHtml = currentVariant.howToUseHtml || product.officialDetails?.howToUseHtml || '';
-  const activeIngredientsData = currentVariant.ingredientsData || product.officialDetails?.ingredientsData;
+  const activeIngredientsData = hasValidIngredientsData(currentVariant.ingredientsData)
+    ? currentVariant.ingredientsData
+    : hasValidIngredientsData(product.officialDetails?.ingredientsData)
+      ? product.officialDetails?.ingredientsData
+      : undefined;
   const activeFaqs = (currentVariant.faqs && currentVariant.faqs.length > 0)
     ? currentVariant.faqs
     : (product.officialDetails?.faqs || []);
@@ -1527,9 +1543,9 @@ export default function ProductDetailClient({ product, initialRequestedSku }: Pr
                         <table className="w-full text-left text-[11px] min-w-[300px]">
                           <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                             <tr>
-                              <th className="p-2 font-black text-slate-900">Nutrient</th>
-                              <th className="p-2">Per Serving</th>
-                              <th className="p-2">% RDA</th>
+                              <th className="p-2 font-black text-slate-900">Nutrient / Component</th>
+                              <th className="p-2">{activeIngredientsData.specificationTable?.[0]?.values?.[0]?.name || 'Per Serving'}</th>
+                              <th className="p-2">{activeIngredientsData.specificationTable?.[0]?.values?.[1]?.name || '% RDA'}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 bg-white">
@@ -1551,6 +1567,11 @@ export default function ProductDetailClient({ product, initialRequestedSku }: Pr
                     className="p-3 bg-teal-50/50 rounded-xl border border-teal-200 text-[11px] text-slate-700 leading-relaxed"
                     dangerouslySetInnerHTML={{ __html: activeIngredientsData.postText }}
                   />
+                )}
+                {!activeIngredientsData && (
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    Formulated with quality ingredients adhering to Amway global botanical, formulation, and safety standards.
+                  </p>
                 )}
               </div>
             )}
@@ -2022,9 +2043,9 @@ export default function ProductDetailClient({ product, initialRequestedSku }: Pr
                               <table className="w-full text-left text-xs min-w-[340px]">
                                 <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                                   <tr>
-                                    <th className="p-2.5 sm:p-3 font-black text-slate-900">Nutrient</th>
-                                    <th className="p-2.5 sm:p-3">Per Serving</th>
-                                    <th className="p-2.5 sm:p-3">% RDA (Adult Men)</th>
+                                    <th className="p-2.5 sm:p-3 font-black text-slate-900">Nutrient / Component</th>
+                                    <th className="p-2.5 sm:p-3">{activeIngredientsData.specificationTable?.[0]?.values?.[0]?.name || 'Per Serving'}</th>
+                                    <th className="p-2.5 sm:p-3">{activeIngredientsData.specificationTable?.[0]?.values?.[1]?.name || '% RDA (Adult Men)'}</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 bg-white">
